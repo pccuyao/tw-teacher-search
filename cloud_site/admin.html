@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>管理員後台 — 全台灣公私立教師甄選搜尋器 v5.4</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --primary: #0284c7; --primary-h: #0369a1;
+      --ok: #059669; --warn: #d97706; --err: #dc2626; --purple: #7c3aed;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --card: #1e293b; --sub: #162033; --border: #334155;
+        --fg: #f1f5f9; --muted: #94a3b8; --primary: #38bdf8; --primary-h: #0ea5e9;
+        --ok: #34d399; --warn: #fbbf24; --err: #f87171; --purple: #a78bfa;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--fg);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      font-size: 14px; line-height: 1.5;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 16px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    h1 { margin: 0; font-size: 1.25rem; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 15px; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; }
+    .kpi .kl { font-size: 12px; color: var(--muted); }
+    .kpi .kv { font-size: 1.25rem; font-weight: 800; margin-top: 2px; }
+    label.ft { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    input[type="text"], input[type="password"], input[type="number"], input[type="date"], select, textarea {
+      width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--sub); color: var(--fg); font-size: 13px; font-family: inherit;
+    }
+    .btn {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--sub); color: var(--fg); font-size: 13px; font-weight: 600;
+      cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-h); }
+    .btn-ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+    .btn-err { background: var(--err); border-color: var(--err); color: #fff; }
+    .btn-purple { background: var(--purple); border-color: var(--purple); color: #fff; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; padding-bottom: 2px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--sub); border: 1px solid var(--border); color: var(--muted); }
+    .pill.ok { border-color: var(--ok); color: var(--ok); }
+    .pill.warn { border-color: var(--warn); color: var(--warn); }
+    .pill.err { border-color: var(--err); color: var(--err); }
+    .hidden { display: none !important; }
+    .dropzone {
+      border: 2px dashed var(--primary); border-radius: 12px; padding: 26px 16px;
+      text-align: center; background: var(--sub); cursor: pointer; transition: 0.15s;
+    }
+    .dropzone.drag { background: rgba(2,132,199,0.12); transform: scale(1.005); }
+    .logbox {
+      background: #0b1220; color: #e2e8f0; border-radius: 8px; padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      max-height: 200px; overflow-y: auto; white-space: pre-wrap;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; color: var(--muted); background: var(--sub); }
+    .pending-bar {
+      position: sticky; top: 8px; z-index: 20;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      background: linear-gradient(90deg, #7c3aed, #0284c7); color: #fff;
+      border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-weight: 700;
+      box-shadow: 0 6px 20px rgba(124,58,237,0.25);
+    }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--sub); color: var(--muted); cursor: pointer; user-select: none;
+    }
+    .chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .help-box { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid var(--primary); padding: 8px 12px; border-radius: 6px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>🔐 管理員後台 — 台灣教甄資料庫即時發布中心 v5.4</h1>
+      <div class="sub" id="adminSub">透過安全金鑰直接更新雲端資料庫，公開查詢網站將在 30~60 秒內自動提示訪客載入最新職缺</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span class="pill" id="connBadge">⚪ 尚未連線 GitHub</span>
+      <a class="btn" href="./index.html">🌐 返回公開查詢網站</a>
+    </div>
+  </header>
+
+  <!-- 連線設定區（僅存於本機瀏覽器 localStorage，不對外公開） -->
+  <div class="card" id="authCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <strong>🔑 GitHub 雲端發布連線設定（金鑰僅儲存於您的瀏覽器本機，訪客完全無法存取）</strong>
+      <button class="btn" style="padding:4px 10px;font-size:12px;" onclick="toggleAuthCard()">收合／展開</button>
+    </div>
+    <div id="authBody">
+      <div class="grid">
+        <div>
+          <label class="ft" for="ghRepo">GitHub 倉庫（格式：帳號/倉庫名稱）</label>
+          <input id="ghRepo" type="text" placeholder="例如：myname/tw-teacher-search" />
+        </div>
+        <div>
+          <label class="ft" for="ghBranch">分支名稱</label>
+          <input id="ghBranch" type="text" value="main" placeholder="main" />
+        </div>
+        <div>
+          <label class="ft" for="ghToken">GitHub Personal Access Token (PAT)</label>
+          <input id="ghToken" type="password" placeholder="github_pat_... 或 ghp_..." />
+        </div>
+        <div>
+          <label class="ft" for="ghDataPrefix">資料目錄路徑（預設 cloud_site/data）</label>
+          <input id="ghDataPrefix" type="text" value="cloud_site/data" placeholder="cloud_site/data 或 data" />
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
+        <button class="btn btn-primary" onclick="saveAndVerifyAuth()">🔌 儲存並驗證連線</button>
+        <button class="btn" onclick="clearAuth()">🚪 登出並清除金鑰</button>
+        <span id="authMsg" style="font-size:12px;color:var(--muted);"></span>
+      </div>
+      <div class="help-box">
+        💡 <strong>如何取得 Token（1 分鐘完成）</strong>：到 GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → 建立僅授權「這個倉庫」的 Token，勾選 <code>Contents: Read and write</code> 與 <code>Actions: Read and write</code> 即可！
+      </div>
+    </div>
+  </div>
+
+  <!-- 線上資料庫即時 KPI -->
+  <div class="kpi-grid" id="kpiGrid"></div>
+
+  <!-- 待發布變更提醒列（單筆新增／下架時自動出現） -->
+  <div id="pendingBar" class="pending-bar hidden">
+    <div id="pendingText">尚有未發布的資料庫變更</div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button class="btn" style="background:#fff;color:#0f172a;border:none;" onclick="publishEditedDataset()">🚀 立即原子發布至公開網站</button>
+      <button class="btn" style="background:rgba(255,255,255,0.2);color:#fff;border:none;" onclick="discardPendingEdits()">↩️ 放棄變更</button>
+    </div>
+  </div>
+
+  <!-- 後台四大功能分頁 -->
+  <div class="tabs">
+    <button class="tab-btn active" id="atb-crawl" onclick="switchAdminTab('crawl')">⚡ 1. 一鍵觸發雲端爬蟲更新</button>
+    <button class="tab-btn" id="atb-upload" onclick="switchAdminTab('upload')">📤 2. 上傳本機最新資料庫發布</button>
+    <button class="tab-btn" id="atb-manage" onclick="switchAdminTab('manage')">✏️ 3. 單筆公告新增與下架管理</button>
+    <button class="tab-btn" id="atb-history" onclick="switchAdminTab('history')">📊 4. 發布紀錄與排程狀態</button>
+  </div>
+
+  <!-- TAB 1: 一鍵觸發 GitHub Actions 爬蟲 -->
+  <section id="atab-crawl">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:8px;">⚡ 雲端自動爬蟲觸發面板（透過 GitHub Actions 背景執行並自動更新公開網站）</div>
+      <div class="sub" style="margin-bottom:12px;">
+        系統已預設每 6 小時自動排程執行增量掃描；您也可以隨時於此手動一鍵觸發立即爬取，完成後公開網站會自動提示所有訪客載入最新職缺。
+      </div>
+      <div class="grid">
+        <div>
+          <label class="ft" for="wfMode">掃描模式</label>
+          <select id="wfMode">
+            <option value="incremental">⚡ 增量快速更新（HTTP 304 + 頁面指紋略過，約 1~2 分鐘）</option>
+            <option value="full">🌐 全面擴大掃描（強制重掃所選校網＋官方平台）</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft" for="wfCities">限定縣市（留空＝全台 22 縣市，多個以逗號分隔）</label>
+          <input id="wfCities" type="text" placeholder="例：臺北市,新北市 或留空掃全台" />
+        </div>
+        <div>
+          <label class="ft" for="wfMaxSchools">校網掃描上限（0=僅官方平台）</label>
+          <input id="wfMaxSchools" type="number" value="160" min="0" max="3901" />
+        </div>
+        <div>
+          <label class="ft" for="wfMaxBodies">新公告內文補抓上限（篇）</label>
+          <input id="wfMaxBodies" type="number" value="150" min="0" max="1500" />
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label class="ft" for="wfNote">本次更新備註（顯示於公開網站即時通知列）</label>
+        <input id="wfNote" type="text" placeholder="例：12/26 晚間手動增量更新 115-2 最新缺額" />
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;">
+        <button class="btn btn-primary" id="btnTriggerWf" onclick="triggerCloudWorkflow()">🚀 立即啟動雲端爬蟲並自動發布</button>
+        <button class="btn" onclick="refreshWorkflowRuns()">🔄 重新整理執行進度</button>
+      </div>
+      <div class="help-box">
+        💡 提醒：GitHub Actions 伺服器位於海外，絕大多數縣市平台與學校官網皆可正常抓取；若要連同受台灣地理 IP 限制的教育部 <code>hr.k12ea.gov.tw</code> 一併同步，可使用「分頁 2：上傳本機最新資料庫發布」或在本機 Web GUI 按「☁️ 一鍵發布至雲端」。
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:8px;">📋 最近雲端排程／手動爬蟲執行紀錄</div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>執行編號</th>
+              <th>觸發方式</th>
+              <th>狀態／結果</th>
+              <th>開始時間</th>
+              <th>檢視日誌</th>
+            </tr>
+          </thead>
+          <tbody id="wfRunsTbody"><tr><td colspan="5" style="color:var(--muted);">請先完成上方 GitHub 連線設定以檢視排程紀錄。</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: 上傳本機資料直接發布 -->
+  <section id="atab-upload" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:6px;">📤 上傳本機爬好的資料庫直接發布至雲端（支援台灣原生 IP 完整資料！）</div>
+      <div class="sub" style="margin-bottom:12px;">
+        在本機電腦執行 Web GUI 爬完最新資料後，直接將 <code>data/precrawled_announcements.json</code>（或 <code>announcements.json.gz</code>）拖拉到此處，瀏覽器會自動在端點壓縮為 ~600 KB 並原子發布到公開網站。
+      </div>
+      <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
+        <div style="font-size:1.5rem;margin-bottom:6px;">📂</div>
+        <div style="font-weight:700;">點此選擇檔案，或將 precrawled_announcements.json / .json.gz 拖拉至此</div>
+        <div class="sub" style="margin-top:4px;">支援完整 JSON 物件陣列格式與精簡 .json.gz 壓縮格式</div>
+        <input id="fileInput" type="file" accept=".json,.gz" class="hidden" onchange="handleFileSelect(this.files)" />
+      </div>
+
+      <div id="uploadPreview" class="hidden" style="margin-top:14px;">
+        <div class="grid">
+          <div>
+            <label class="ft" for="uploadStrategy">合併策略</label>
+            <select id="uploadStrategy" onchange="recomputeUploadPreview()">
+              <option value="merge">🔀 智慧合併去重（保留雲端現有＋加入本機新資料，推薦）</option>
+              <option value="replace">♻️ 完整覆蓋（以本機上傳的檔案完全取代雲端資料）</option>
+            </select>
+          </div>
+          <div>
+            <label class="ft" for="uploadNote">本次發布更新說明</label>
+            <input id="uploadNote" type="text" placeholder="例：本機台灣 IP 同步最新 115-2 全台與選聘網缺額" />
+          </div>
+        </div>
+        <div id="uploadStats" class="help-box" style="margin-top:10px;font-size:13px;color:var(--fg);"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+          <button class="btn btn-ok" id="btnPublishUpload" onclick="publishUploadedDataset()">☁️ 壓縮並立即發布至公開網站</button>
+          <button class="btn" onclick="resetUpload()">✖ 取消</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: 單筆公告新增與下架 -->
+  <section id="atab-manage" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:10px;">➕ 快速手動新增一筆教師甄選公告（自動帶入 3,901 校名錄資訊）</div>
+      <div class="grid">
+        <div>
+          <label class="ft" for="mSchool">學校名稱（輸入關鍵字自動比對名錄）</label>
+          <input id="mSchool" type="text" list="schoolDatalist" placeholder="例：新北市立中和國民中學" oninput="onSchoolAutofill()" />
+          <datalist id="schoolDatalist"></datalist>
+        </div>
+        <div>
+          <label class="ft" for="mCity">縣市</label>
+          <input id="mCity" type="text" placeholder="例：新北市" />
+        </div>
+        <div>
+          <label class="ft" for="mLevel">級別（以 / 分隔）</label>
+          <input id="mLevel" type="text" placeholder="例：國中 或 高中/國中" />
+        </div>
+        <div>
+          <label class="ft" for="mOwn">公私立</label>
+          <select id="mOwn"><option value="公立">公立</option><option value="私立">私立</option></select>
+        </div>
+        <div>
+          <label class="ft" for="mSem">學期別</label>
+          <input id="mSem" type="text" value="115-2" placeholder="例：115-2" />
+        </div>
+        <div>
+          <label class="ft" for="mDate">公告日期</label>
+          <input id="mDate" type="date" />
+        </div>
+        <div>
+          <label class="ft" for="mSchoolUrl">學校官網網址（選填，自動補完）</label>
+          <input id="mSchoolUrl" type="text" placeholder="https://..." />
+        </div>
+        <div>
+          <label class="ft">教職類別</label>
+          <div class="chip-row" id="mTypeChips">
+            <span class="chip on" data-v="代理" onclick="this.classList.toggle('on')">代理</span>
+            <span class="chip" data-v="代課" onclick="this.classList.toggle('on')">代課</span>
+            <span class="chip" data-v="兼課" onclick="this.classList.toggle('on')">兼課</span>
+            <span class="chip" data-v="獨招" onclick="this.classList.toggle('on')">獨招</span>
+          </div>
+        </div>
+      </div>
+      <div class="grid" style="margin-top:10px;">
+        <div>
+          <label class="ft" for="mTitle">公告標題（必填）</label>
+          <input id="mTitle" type="text" placeholder="例：115學年度第2學期表演藝術科代理教師甄選簡章公告" />
+        </div>
+        <div>
+          <label class="ft" for="mUrl">公告內文網址（必填）</label>
+          <input id="mUrl" type="text" placeholder="https://..." />
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label class="ft" for="mSnippet">內文重點摘錄／科別備註（供搜尋器精準命中）</label>
+        <textarea id="mSnippet" rows="2" placeholder="例：甄選科別：表演藝術科代理教師 1 名；聘期 116/02/01~116/07/31..."></textarea>
+      </div>
+      <div style="margin-top:10px;">
+        <button class="btn btn-purple" onclick="addManualNotice()">➕ 加入待發布清單（A 級 95 分）</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <strong>🗂️ 搜尋現有雲端公告並管理／下架</strong>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="manageSearch" type="text" placeholder="搜尋校名、標題或網址..." style="width:260px;" oninput="renderManageTable()" />
+          <span id="manageCount" class="sub"></span>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:95px">日期／級別</th>
+              <th style="width:165px">縣市／學校</th>
+              <th>公告標題與網址</th>
+              <th style="width:90px">操作</th>
+            </tr>
+          </thead>
+          <tbody id="manageTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: 歷史發布紀錄與日誌 -->
+  <section id="atab-history" class="hidden">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong>📜 最近雲端資料發布紀錄（Git Commits）</strong>
+        <button class="btn" onclick="refreshCommits()">🔄 重新整理</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:90px">版本</th>
+              <th style="width:170px">發布時間</th>
+              <th>更新說明</th>
+              <th style="width:110px">操作者</th>
+            </tr>
+          </thead>
+          <tbody id="commitsTbody"><tr><td colspan="4" style="color:var(--muted);">請先完成上方 GitHub 連線設定以載入紀錄。</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 即時操作日誌 -->
+  <div class="card">
+    <div style="font-weight:700;margin-bottom:6px;">🖥️ 後台操作日誌</div>
+    <div class="logbox" id="logBox">正在初始化管理員後台...</div>
+  </div>
+</div>
+
+<script>
+const LS_KEY = "tw_teacher_admin_cfg_v1";
+let LIVE_META = {};
+let LIVE_SCHOOLS = [];
+let LIVE_ROWS = [];       // 20-col compact array rows currently on cloud
+let WORKING_ROWS = [];    // editable copy for Tab 3
+let ADDED_COUNT = 0;
+let REMOVED_COUNT = 0;
+let UPLOAD_RAW_ROWS = null;
+let UPLOAD_MERGED_ROWS = null;
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function log(msg) {
+  const box = document.getElementById("logBox");
+  const ts = new Date().toLocaleTimeString("zh-TW", { hour12: false });
+  box.textContent += `\n[${ts}] ${msg}`;
+  box.scrollTop = box.scrollHeight;
+}
+
+function getCfg() {
+  return {
+    repo: document.getElementById("ghRepo").value.trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/|\/$/g, ""),
+    branch: document.getElementById("ghBranch").value.trim() || "main",
+    token: document.getElementById("ghToken").value.trim(),
+    prefix: document.getElementById("ghDataPrefix").value.trim().replace(/^\/|\/$/g, "") || "cloud_site/data",
+  };
+}
+
+function loadSavedCfg() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch (_) {}
+  // 若部署在 *.github.io/<repo>/ 自動推斷 repo 名稱
+  if (!saved.repo && location.hostname.endsWith(".github.io")) {
+    const owner = location.hostname.replace(".github.io", "");
+    const seg = location.pathname.split("/").filter(Boolean)[0];
+    if (owner && seg) saved.repo = `${owner}/${seg}`;
+  }
+  if (saved.repo) document.getElementById("ghRepo").value = saved.repo;
+  if (saved.branch) document.getElementById("ghBranch").value = saved.branch;
+  if (saved.token) document.getElementById("ghToken").value = saved.token;
+  if (saved.prefix) document.getElementById("ghDataPrefix").value = saved.prefix;
+}
+
+function toggleAuthCard() {
+  document.getElementById("authBody").classList.toggle("hidden");
+}
+
+function switchAdminTab(name) {
+  ["crawl", "upload", "manage", "history"].forEach(k => {
+    document.getElementById("atab-" + k).classList.toggle("hidden", k !== name);
+    document.getElementById("atb-" + k).classList.toggle("active", k === name);
+  });
+  if (name === "manage") renderManageTable();
+  if (name === "history") refreshCommits();
+}
+
+async function ghFetch(path, opts = {}) {
+  const cfg = getCfg();
+  if (!cfg.repo || !cfg.token) throw new Error("請先填寫 GitHub 倉庫與 Token 並點擊「儲存並驗證連線」");
+  const resp = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, {
+    ...opts,
+    headers: {
+      "Accept": "application/vnd.github+json",
+      "Authorization": `Bearer ${cfg.token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(opts.body ? { "Content-Type": "application/json" } : {}),
+      ...(opts.headers || {}),
+    },
+  });
+  if (resp.status === 204) return null;
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(`GitHub API ${resp.status}: ${data.message || resp.statusText}`);
+  }
+  return data;
+}
+
+async function saveAndVerifyAuth() {
+  const cfg = getCfg();
+  if (!cfg.repo || !cfg.repo.includes("/")) {
+    document.getElementById("authMsg").textContent = "❌ 請輸入正確倉庫格式：帳號/倉庫名";
+    return;
+  }
+  if (!cfg.token) {
+    document.getElementById("authMsg").textContent = "❌ 請輸入 GitHub Token";
+    return;
+  }
+  localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+  document.getElementById("authMsg").textContent = "⏳ 驗證中...";
+  try {
+    const info = await ghFetch("");
+    const perms = info.permissions || {};
+    const okPush = perms.push !== false;
+    const badge = document.getElementById("connBadge");
+    badge.textContent = okPush ? `🟢 已連線 ${cfg.repo}` : `🟡 唯讀權限 ${cfg.repo}`;
+    badge.className = "pill " + (okPush ? "ok" : "warn");
+    document.getElementById("authMsg").textContent = `✅ 連線成功（預設分支：${info.default_branch}）`;
+    log(`已驗證 GitHub 連線：${cfg.repo} (branch=${cfg.branch})`);
+    refreshWorkflowRuns();
+    refreshCommits();
+  } catch (e) {
+    const badge = document.getElementById("connBadge");
+    badge.textContent = "🔴 連線失敗";
+    badge.className = "pill err";
+    document.getElementById("authMsg").textContent = "❌ " + e.message;
+    log("GitHub 連線驗證失敗：" + e.message);
+  }
+}
+
+function clearAuth() {
+  localStorage.removeItem(LS_KEY);
+  document.getElementById("ghToken").value = "";
+  const badge = document.getElementById("connBadge");
+  badge.textContent = "⚪ 已登出";
+  badge.className = "pill";
+  document.getElementById("authMsg").textContent = "已清除瀏覽器內儲存的 Token。";
+  log("已清除金鑰並登出。");
+}
+
+async function fetchGzipJson(url) {
+  const resp = await fetch(url, { cache: "no-store" });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} (${url})`);
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return JSON.parse(await new Response(stream).text());
+  }
+  return JSON.parse(new TextDecoder("utf-8").decode(buf));
+}
+
+async function gzipJsonBytes(obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+function uint8ToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+async function sha256Hex16(bytes) {
+  const hashBuf = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+}
+
+function nowTaiwanStr() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} (UTC+8)`;
+}
+
+function buildMetaFromRows(rows, note, by, gzBytes, dataHash) {
+  const tot = rows.length;
+  const schoolSet = new Set();
+  const citySet = new Set();
+  let active = 0, aCnt = 0, bCnt = 0, dated = 0, bodyCnt = 0, sem1152 = 0;
+  for (const r of rows) {
+    if (r[3] && r[3] !== "(詳公告)") schoolSet.add(`${r[0]}|${r[3]}`);
+    if (r[0] && r[0] !== "海外臺校") citySet.add(r[0]);
+    if (!r[11]) active++;
+    if (r[16] === "A") aCnt++;
+    if (r[16] === "B") bCnt++;
+    if (r[7]) dated++;
+    if (r[13]) bodyCnt++;
+    if (String(r[6] || "").includes("115-2")) sem1152++;
+  }
+  return {
+    version: "5.4",
+    crawled_at: nowTaiwanStr(),
+    updated_iso: new Date().toISOString(),
+    updated_epoch: Math.floor(Date.now() / 1000),
+    data_hash: dataHash,
+    update_note: note || "後台發布最新資料",
+    updated_by: by || "web-admin",
+    total_schools: LIVE_SCHOOLS.length || LIVE_META.total_schools || 3901,
+    total_announcements: tot,
+    active_announcements: active,
+    sem_115_2_count: sem1152,
+    schools_with_announcements: schoolSet.size,
+    covered_cities: Math.min(22, citySet.size),
+    grade_a_count: aCnt,
+    grade_b_count: bCnt,
+    grade_a_pct: tot ? Math.round(aCnt * 1000 / tot) / 10 : 0,
+    dated_pct: tot ? Math.round(dated * 1000 / tot) / 10 : 0,
+    body_pct: tot ? Math.round(bodyCnt * 1000 / tot) / 10 : 0,
+    tracked_sites: LIVE_META.tracked_sites || 409,
+    announcements_gz_kb: Math.round(gzBytes.length * 10 / 1024) / 10,
+    schools_gz_kb: LIVE_META.schools_gz_kb || 48.6,
+  };
+}
+
+/**
+ * 原子化提交多個檔案至 GitHub（使用 Git Data API：Blobs -> Tree -> Commit -> Ref），
+ * 支援最大 50 MB 檔案且一次只產生一筆乾淨 Commit，立刻觸發公開網站部署！
+ */
+async function atomicCommitFiles(filesMap, commitMsg) {
+  const cfg = getCfg();
+  log(`開始建立原子提交（分支 ${cfg.branch}，共 ${Object.keys(filesMap).length} 個檔案）...`);
+  const ref = await ghFetch(`/git/ref/heads/${encodeURIComponent(cfg.branch)}`);
+  const parentSha = ref.object.sha;
+  const parentCommit = await ghFetch(`/git/commits/${parentSha}`);
+  const baseTreeSha = parentCommit.tree.sha;
+
+  const treeEntries = [];
+  for (const [path, info] of Object.entries(filesMap)) {
+    const blob = await ghFetch("/git/blobs", {
+      method: "POST",
+      body: JSON.stringify({
+        content: info.content,
+        encoding: info.encoding || "utf-8",
+      }),
+    });
+    treeEntries.push({ path, mode: "100644", type: "blob", sha: blob.sha });
+  }
+
+  const newTree = await ghFetch("/git/trees", {
+    method: "POST",
+    body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries }),
+  });
+
+  const newCommit = await ghFetch("/git/commits", {
+    method: "POST",
+    body: JSON.stringify({
+      message: commitMsg,
+      tree: newTree.sha,
+      parents: [parentSha],
+    }),
+  });
+
+  await ghFetch(`/git/refs/heads/${encodeURIComponent(cfg.branch)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ sha: newCommit.sha, force: false }),
+  });
+  log(`✅ 原子發布成功！Commit ${newCommit.sha.slice(0, 7)}（公開網站將在約 30~60 秒內完成部署並通知訪客）`);
+  return newCommit;
+}
+
+async function publishRowsToCloud(rows, note, by) {
+  const cfg = getCfg();
+  const gzBytes = await gzipJsonBytes(rows);
+  const hash = await sha256Hex16(gzBytes);
+  const meta = buildMetaFromRows(rows, note, by, gzBytes, hash);
+  const files = {
+    [`${cfg.prefix}/announcements.json.gz`]: {
+      content: uint8ToBase64(gzBytes),
+      encoding: "base64",
+    },
+    [`${cfg.prefix}/meta.json`]: {
+      content: JSON.stringify(meta, null, 2),
+      encoding: "utf-8",
+    },
+  };
+  await atomicCommitFiles(files, `data: ${note || "admin update"} (${rows.length} notices)`);
+  LIVE_META = meta;
+  LIVE_ROWS = rows;
+  WORKING_ROWS = rows.slice();
+  ADDED_COUNT = 0;
+  REMOVED_COUNT = 0;
+  updatePendingBar();
+  renderKpis();
+  renderManageTable();
+  refreshCommits();
+}
+
+// ---------- TAB 1: GitHub Actions Workflow Dispatch ----------
+async function triggerCloudWorkflow() {
+  const btn = document.getElementById("btnTriggerWf");
+  btn.disabled = true;
+  try {
+    const cfg = getCfg();
+    const inputs = {
+      mode: document.getElementById("wfMode").value,
+      cities: document.getElementById("wfCities").value.trim(),
+      max_schools: String(document.getElementById("wfMaxSchools").value || "160"),
+      max_bodies: String(document.getElementById("wfMaxBodies").value || "150"),
+      note: document.getElementById("wfNote").value.trim(),
+    };
+    await ghFetch("/actions/workflows/update-data.yml/dispatches", {
+      method: "POST",
+      body: JSON.stringify({ ref: cfg.branch, inputs }),
+    });
+    log(`🚀 已送出雲端爬蟲任務（mode=${inputs.mode}, max_schools=${inputs.max_schools}, max_bodies=${inputs.max_bodies}），約 10 秒後顯示於執行紀錄...`);
+    setTimeout(refreshWorkflowRuns, 3500);
+    setTimeout(refreshWorkflowRuns, 10000);
+  } catch (e) {
+    log("❌ 觸發雲端爬蟲失敗：" + e.message);
+    alert("觸發失敗：" + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function refreshWorkflowRuns() {
+  const cfg = getCfg();
+  if (!cfg.repo || !cfg.token) return;
+  try {
+    const data = await ghFetch("/actions/workflows/update-data.yml/runs?per_page=8");
+    const runs = data.workflow_runs || [];
+    const tb = document.getElementById("wfRunsTbody");
+    if (!runs.length) {
+      tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted);">尚無執行紀錄。</td></tr>';
+      return;
+    }
+    tb.innerHTML = runs.map(r => {
+      const st = r.status === "completed" ? (r.conclusion || "completed") : r.status;
+      const cls = st === "success" ? "ok" : (st === "in_progress" || st === "queued" ? "warn" : "err");
+      const when = new Date(r.created_at).toLocaleString("zh-TW");
+      return `<tr>
+        <td>#${r.run_number}</td>
+        <td>${esc(r.event)}</td>
+        <td><span class="pill ${cls}">${esc(st)}</span></td>
+        <td>${esc(when)}</td>
+        <td><a href="${esc(r.html_url)}" target="_blank" rel="noopener">查看日誌 ↗</a></td>
+      </tr>`;
+    }).join("");
+  } catch (e) {
+    log("查詢排程紀錄失敗：" + e.message);
+  }
+}
+
+// ---------- TAB 2: Upload Local DB & Publish ----------
+function objectToCompactRow(a) {
+  if (Array.isArray(a) && a.length >= 16) return a;
+  const body = String(a.body_text || "").split("【簡章PDF內文】")[0].trim();
+  const snip = String(a.snippet || "").split("【簡章PDF內文】")[0].trim();
+  const preview = (body ? body.slice(0, 320) : snip.slice(0, 220)).trim();
+  const pdf = String(a.pdf_text || "").slice(0, 1200);
+  const atts = (Array.isArray(a.attachment_urls) ? a.attachment_urls : [])
+    .slice(0, 5)
+    .filter(x => x && x.url)
+    .map(x => [String(x.name || "附加檔案").slice(0, 70), String(x.url)]);
+  return [
+    a.city || "",
+    Array.isArray(a.levels) ? a.levels.join("/") : String(a.levels || ""),
+    a.ownership || "",
+    a.school_name || "(詳公告)",
+    a.school_url || "",
+    Array.isArray(a.recruit_types) ? a.recruit_types.join("/") : String(a.recruit_types || ""),
+    Array.isArray(a.semesters) ? a.semesters.join(",") : String(a.semesters || ""),
+    a.published_date || "",
+    a.title || "",
+    a.url || "",
+    a.cms_detected || "",
+    a.is_result_notice ? 1 : 0,
+    a.is_kindergarten ? 1 : 0,
+    preview,
+    pdf,
+    atts,
+    a.confidence_grade || "B",
+    Number(a.confidence_score || 70),
+    Array.isArray(a.verified_sources) ? Math.max(1, a.verified_sources.length) : 1,
+    a.freshness_status || "recent",
+  ];
+}
+
+function rowDedupKey(r) {
+  const u = String(r[9] || "").trim().toLowerCase().replace(/\/+$/, "");
+  const t = String(r[8] || "").trim().replace(/\s+/g, "").slice(0, 60);
+  return `${r[0]}|${r[3]}|${t}|${u}`;
+}
+
+async function handleFileSelect(files) {
+  if (!files || !files.length) return;
+  const file = files[0];
+  log(`讀取本機檔案：${file.name} (${(file.size / 1024).toFixed(1)} KB)...`);
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let parsed;
+    if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+      parsed = JSON.parse(await new Response(stream).text());
+    } else {
+      parsed = JSON.parse(new TextDecoder("utf-8").decode(buf));
+    }
+    if (!Array.isArray(parsed)) throw new Error("檔案內容必須是公告陣列 JSON");
+    UPLOAD_RAW_ROWS = parsed.map(objectToCompactRow).filter(r => r[8]);
+    document.getElementById("uploadPreview").classList.remove("hidden");
+    document.getElementById("uploadNote").value = `本機上傳同步最新資料（${file.name}）`;
+    recomputeUploadPreview();
+    log(`解析成功：共 ${UPLOAD_RAW_ROWS.length.toLocaleString()} 筆公告`);
+  } catch (e) {
+    log("❌ 檔案解析失敗：" + e.message);
+    alert("檔案解析失敗：" + e.message);
+  }
+}
+
+function recomputeUploadPreview() {
+  if (!UPLOAD_RAW_ROWS) return;
+  const strategy = document.getElementById("uploadStrategy").value;
+  if (strategy === "replace") {
+    UPLOAD_MERGED_ROWS = UPLOAD_RAW_ROWS.slice();
+  } else {
+    const map = new Map();
+    for (const r of LIVE_ROWS) map.set(rowDedupKey(r), r);
+    for (const r of UPLOAD_RAW_ROWS) map.set(rowDedupKey(r), r);
+    UPLOAD_MERGED_ROWS = Array.from(map.values());
+  }
+  const delta = UPLOAD_MERGED_ROWS.length - LIVE_ROWS.length;
+  const aCnt = UPLOAD_MERGED_ROWS.filter(r => r[16] === "A").length;
+  const s1152 = UPLOAD_MERGED_ROWS.filter(r => String(r[6] || "").includes("115-2")).length;
+  document.getElementById("uploadStats").innerHTML =
+    `📊 發布預覽：上傳 <strong>${UPLOAD_RAW_ROWS.length.toLocaleString()}</strong> 筆 → 發布後雲端總計 <strong>${UPLOAD_MERGED_ROWS.length.toLocaleString()}</strong> 筆（淨變動 ${delta >= 0 ? "+" : ""}${delta} 筆｜A 級 ${aCnt.toLocaleString()} 筆｜115-2 共 ${s1152} 筆）`;
+}
+
+async function publishUploadedDataset() {
+  if (!UPLOAD_MERGED_ROWS) return;
+  const btn = document.getElementById("btnPublishUpload");
+  btn.disabled = true;
+  btn.textContent = "⏳ 壓縮並上傳發布中...";
+  try {
+    const note = document.getElementById("uploadNote").value.trim() || "本機最新資料同步發布";
+    await publishRowsToCloud(UPLOAD_MERGED_ROWS, note, "admin-upload");
+    resetUpload();
+    alert("✅ 已發布到雲端！公開網站將在約 30~60 秒內自動更新並通知線上訪客。");
+  } catch (e) {
+    log("❌ 發布失敗：" + e.message);
+    alert("發布失敗：" + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "☁️ 壓縮並立即發布至公開網站";
+  }
+}
+
+function resetUpload() {
+  UPLOAD_RAW_ROWS = null;
+  UPLOAD_MERGED_ROWS = null;
+  document.getElementById("fileInput").value = "";
+  document.getElementById("uploadPreview").classList.add("hidden");
+}
+
+// ---------- TAB 3: Manual Add / Delete Notices ----------
+function normSchoolName(s) {
+  return String(s || "")
+    .replace(/台/g, "臺")
+    .replace(/國民中小學/g, "國中小")
+    .replace(/國民中學/g, "國中")
+    .replace(/國民小學/g, "國小")
+    .replace(/高級中等學校|高級中學/g, "高中")
+    .replace(/^(?:(?:臺北|新北|桃園|臺中|臺南|高雄|基隆|新竹|嘉義|苗栗|彰化|南投|雲林|屏東|宜蘭|花蓮|臺東|澎湖|金門|連江)[市縣]?)?(?:國立|市立|縣立|私立|立)?/, "")
+    .trim();
+}
+
+function onSchoolAutofill() {
+  const val = document.getElementById("mSchool").value.trim();
+  if (!val) return;
+  const nv = normSchoolName(val);
+  const hit =
+    LIVE_SCHOOLS.find(s => s[1] === val) ||
+    LIVE_SCHOOLS.find(s => nv.length >= 2 && normSchoolName(s[1]) === nv) ||
+    LIVE_SCHOOLS.find(s => s[1].includes(val) || (nv.length >= 2 && normSchoolName(s[1]).includes(nv)));
+  if (hit) {
+    document.getElementById("mCity").value = hit[4];
+    document.getElementById("mLevel").value = hit[3];
+    document.getElementById("mOwn").value = hit[2] === "私立" ? "私立" : "公立";
+    document.getElementById("mSchoolUrl").value = hit[5];
+  }
+}
+
+function updatePendingBar() {
+  const bar = document.getElementById("pendingBar");
+  if (ADDED_COUNT > 0 || REMOVED_COUNT > 0) {
+    bar.classList.remove("hidden");
+    document.getElementById("pendingText").textContent =
+      `📝 待發布變更：+${ADDED_COUNT} 筆新增 / -${REMOVED_COUNT} 筆下架（發布後公開網站即刻更新）`;
+  } else {
+    bar.classList.add("hidden");
+  }
+}
+
+function addManualNotice() {
+  const school = document.getElementById("mSchool").value.trim();
+  const title = document.getElementById("mTitle").value.trim();
+  const url = document.getElementById("mUrl").value.trim();
+  if (!title || !url) {
+    alert("請填寫「公告標題」與「公告內文網址」");
+    return;
+  }
+  const types = Array.from(document.querySelectorAll("#mTypeChips .chip.on")).map(el => el.dataset.v);
+  const row = [
+    document.getElementById("mCity").value.trim(),
+    document.getElementById("mLevel").value.trim(),
+    document.getElementById("mOwn").value,
+    school || "(詳公告)",
+    document.getElementById("mSchoolUrl").value.trim(),
+    types.join("/") || "代理",
+    document.getElementById("mSem").value.trim(),
+    document.getElementById("mDate").value,
+    title,
+    url,
+    "人工後台刊登",
+    0,
+    0,
+    document.getElementById("mSnippet").value.trim().slice(0, 320),
+    "",
+    [],
+    "A",
+    95,
+    1,
+    "active",
+  ];
+  WORKING_ROWS.unshift(row);
+  ADDED_COUNT++;
+  document.getElementById("mTitle").value = "";
+  document.getElementById("mUrl").value = "";
+  document.getElementById("mSnippet").value = "";
+  updatePendingBar();
+  renderManageTable();
+  log(`已加入待發布新公告：${row[3]} — ${row[8]}`);
+}
+
+function removeNoticeAt(idx) {
+  const removed = WORKING_ROWS.splice(idx, 1)[0];
+  REMOVED_COUNT++;
+  updatePendingBar();
+  renderManageTable();
+  if (removed) log(`已標記下架：${removed[3]} — ${removed[8]}`);
+}
+
+function discardPendingEdits() {
+  WORKING_ROWS = LIVE_ROWS.slice();
+  ADDED_COUNT = 0;
+  REMOVED_COUNT = 0;
+  updatePendingBar();
+  renderManageTable();
+  log("已放棄所有未發布變更。");
+}
+
+async function publishEditedDataset() {
+  const note = `後台手動管理更新（+${ADDED_COUNT} 新增 / -${REMOVED_COUNT} 下架）`;
+  try {
+    await publishRowsToCloud(WORKING_ROWS, note, "admin-edit");
+    alert("✅ 變更已原子發布至公開網站！");
+  } catch (e) {
+    log("❌ 發布變更失敗：" + e.message);
+    alert("發布失敗：" + e.message);
+  }
+}
+
+function renderManageTable() {
+  const kw = (document.getElementById("manageSearch").value || "").trim().toLowerCase();
+  const matched = [];
+  for (let i = 0; i < WORKING_ROWS.length; i++) {
+    const r = WORKING_ROWS[i];
+    if (!kw || `${r[0]} ${r[3]} ${r[8]} ${r[9]} ${r[13]}`.toLowerCase().includes(kw)) {
+      matched.push({ idx: i, r });
+      if (matched.length >= 60) break;
+    }
+  }
+  document.getElementById("manageCount").textContent = `顯示前 ${matched.length} 筆（總計 ${WORKING_ROWS.length.toLocaleString()} 筆）`;
+  document.getElementById("manageTbody").innerHTML = matched.map(({ idx, r }) => `
+    <tr>
+      <td><div style="font-family:monospace;font-weight:700;">${esc(r[7] || "未標日期")}</div><div class="sub">${esc(r[16] || "")}${r[17] ? " " + r[17] + "分" : ""}</div></td>
+      <td><div><strong>${esc(r[3])}</strong></div><div class="sub">${esc(r[0])} ${esc(r[1])}</div></td>
+      <td>
+        <div><a href="${esc(r[9])}" target="_blank" rel="noopener"><strong>${esc(r[8])}</strong></a></div>
+        <div class="sub">${esc((r[13] || "").slice(0, 110))}</div>
+      </td>
+      <td><button class="btn btn-err" style="padding:4px 9px;font-size:12px;" onclick="removeNoticeAt(${idx})">🗑️ 下架</button></td>
+    </tr>`).join("");
+}
+
+// ---------- TAB 4: Commits History ----------
+async function refreshCommits() {
+  const cfg = getCfg();
+  if (!cfg.repo || !cfg.token) return;
+  try {
+    const commits = await ghFetch(`/commits?path=${encodeURIComponent(cfg.prefix)}&per_page=10`);
+    const tb = document.getElementById("commitsTbody");
+    if (!commits.length) {
+      tb.innerHTML = '<tr><td colspan="4" style="color:var(--muted);">尚無發布紀錄。</td></tr>';
+      return;
+    }
+    tb.innerHTML = commits.map(c => {
+      const when = new Date(c.commit.author.date).toLocaleString("zh-TW");
+      return `<tr>
+        <td><a href="${esc(c.html_url)}" target="_blank" rel="noopener"><code>${esc(c.sha.slice(0,7))}</code></a></td>
+        <td>${esc(when)}</td>
+        <td>${esc(c.commit.message)}</td>
+        <td>${esc(c.commit.author.name)}</td>
+      </tr>`;
+    }).join("");
+  } catch (e) {
+    log("載入歷史紀錄失敗：" + e.message);
+  }
+}
+
+function renderKpis() {
+  const m = LIVE_META || {};
+  document.getElementById("kpiGrid").innerHTML = [
+    ["目前公開公告數", (m.total_announcements || LIVE_ROWS.length).toLocaleString() + " 筆"],
+    ["115-2 精確缺額", (m.sem_115_2_count || 0).toLocaleString() + " 筆"],
+    ["高信度 A 級比例", `${m.grade_a_pct || 0}%（${(m.grade_a_count || 0).toLocaleString()} 筆）`],
+    ["覆蓋校數／縣市", `${(m.schools_with_announcements || 0).toLocaleString()} 校 / ${m.covered_cities || 22} 縣市`],
+    ["壓縮檔案體積", `${m.announcements_gz_kb || 0} KB`],
+    ["最後發布時間", m.crawled_at || "未讀取"],
+  ].map(([k, v]) => `<div class="kpi"><div class="kl">${k}</div><div class="kv" style="font-size:1.05rem;">${esc(v)}</div></div>`).join("");
+}
+
+async function bootAdmin() {
+  loadSavedCfg();
+  document.getElementById("mDate").value = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+  const dz = document.getElementById("dropzone");
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+  dz.addEventListener("drop", e => {
+    e.preventDefault();
+    dz.classList.remove("drag");
+    handleFileSelect(e.dataTransfer.files);
+  });
+
+  try {
+    const metaResp = await fetch(`./data/meta.json?t=${Date.now()}`, { cache: "no-store" });
+    LIVE_META = await metaResp.json();
+    const ver = encodeURIComponent(LIVE_META.data_hash || Date.now());
+    const [schools, rows] = await Promise.all([
+      fetchGzipJson(`./data/schools.json.gz?v=${ver}`),
+      fetchGzipJson(`./data/announcements.json.gz?v=${ver}`),
+    ]);
+    LIVE_SCHOOLS = schools;
+    LIVE_ROWS = rows;
+    WORKING_ROWS = rows.slice();
+    document.getElementById("schoolDatalist").innerHTML = LIVE_SCHOOLS
+      .map(s => `<option value="${esc(s[1])}">${esc(s[4])} ${esc(s[3])}</option>`)
+      .join("");
+    renderKpis();
+    log(`✅ 已載入線上資料庫：${LIVE_ROWS.length.toLocaleString()} 筆公告（版本 ${LIVE_META.data_hash}，更新於 ${LIVE_META.crawled_at}）`);
+  } catch (e) {
+    renderKpis();
+    log("⚠️ 無法從 ./data/ 讀取目前線上資料：" + e.message);
+  }
+
+  const cfg = getCfg();
+  if (cfg.repo && cfg.token) {
+    saveAndVerifyAuth();
+  }
+}
+
+bootAdmin();
+</script>
+</body>
+</html>

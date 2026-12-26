@@ -1,0 +1,1574 @@
+#!/usr/bin/env python3
+"""
+全台灣公私立教師甄選搜尋器 — Web GUI v4.0（先全面爬取，再套規則後置篩選）。
+
+核心架構：
+1. 名單預建：啟動即載入全台灣 3,901 校官方網站總清單（含使用者上傳 114 名錄補遺）。
+2. 先全面爬完（POST /api/crawl/start）：
+   - 按下網頁「🚀 全面開始爬取」按鈕才啟動，爬取階段「不套用任何篩選條件」：
+     階段 1：全面抓取全國／縣市官方甄選入口網
+     階段 2：全面並行爬取學校官網（可設校數上限或 0＝全掃 3,901 校）
+     階段 3：深入爬取每則招考公告詳情頁 HTML 與 PDF 簡章內文
+   - 全部原始結果存入統一池 `RAW_POOL`（並自動持久化至 `data/precrawled_announcements.json`）。
+3. 先看整組名單（GET /api/pool）：
+   - 獨立分頁直接瀏覽全部未篩選之已爬公告（含分頁、來源、是否已爬內文）。
+4. 再套規則篩選（POST /api/filter）：
+   - 針對 `RAW_POOL` 毫秒級套用級別、教職類別、學期（含上學期 ≤ 9/30、下學期 ≥ 2/28 原則）、
+     科別（含藝能科：表藝／視藝／音樂，跨標題＋內文比對）、縣市、公私立與放榜規則，切換條件免重爬！
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import csv
+import io
+import json
+import sys
+import threading
+import time
+import uuid
+import webbrowser
+from collections import Counter, OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+APP_DIR = Path(__file__).resolve().parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from bootstrap import ensure_requirements
+
+ensure_requirements(force="--install-deps" in sys.argv)
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from pydantic import BaseModel
+
+from scraper.body_fetcher import (
+    enrich_announcements_with_body,
+    enrich_announcements_with_pdfs,
+    is_dirty_k12ea_body,
+)
+from scraper.change_tracker import (
+    ChangeTracker,
+    announcement_key,
+    send_webhook_notification,
+)
+from scraper.classifier import (
+    SUBJECT_SYNONYMS,
+    _is_shared_list_url,
+    classify_and_score,
+    is_teacher_recruitment_text,
+    normalize_level,
+    normalize_recruit_type,
+)
+from scraper.cms_adapters import crawl_school
+from scraper.http_engine import PoliteHttpEngine
+from scraper.models import Announcement, SearchQuery
+from scraper.portal_adapters import SchoolIndex, fetch_all_portals, reattribute_cross_school
+from scraper.school_loader import filter_schools, load_schools, prioritize_schools
+from teacher_search import (
+    PRECRAWLED_PATH,
+    USER_DATA_DIR,
+    deduplicate_announcements,
+    load_precrawled_announcements,
+)
+
+app = FastAPI(title="全台灣公私立教師甄選搜尋器 Web GUI v5.4", version="5.4.0")
+
+
+def _resolve_list_txt() -> Optional[Path]:
+    for cand in (APP_DIR / "list.txt", APP_DIR.parent / "list.txt", Path("/home/antigravity/list.txt")):
+        if cand.exists():
+            return cand
+    return None
+
+
+ALL_SCHOOLS = load_schools(
+    list_txt=_resolve_list_txt(),
+    schools_json=APP_DIR / "data" / "schools.json",
+)
+SCHOOL_INDEX = SchoolIndex(ALL_SCHOOLS)
+
+
+class CrawlAllRequest(BaseModel):
+    scope: str = "hybrid"       # hybrid（官方平台+校網）| portal（僅官方平台）| schools（僅校網）
+    crawl_city: str = ""        # 向下相容單一縣市欄位
+    crawl_cities: List[str] = []  # 地區／縣市複選（留空＝全台灣 22 縣市）
+    crawl_levels: List[str] = []  # 學校級別複選（國小/國中/高中/高職/特教；留空＝全部級別）
+    crawl_body: bool = True     # 是否深入爬取詳情頁 HTML 內文與附加檔案清單
+    max_schools: int = 0        # 0 = 全面掃描所選範圍全部學校
+    max_body_fetches: int = 220 # 0 = 不限篇數
+    concurrency: int = 28
+    timeout_sec: float = 11.0
+    clear_previous: bool = True # True = 全新爬取覆蓋；False = 與既有池子合併去重
+
+
+class FilterRequest(BaseModel):
+    levels: List[str] = []
+    recruit_types: List[str] = []
+    semester: str = "115-2"
+    strict_semester: bool = False
+    subjects: List[str] = []
+    cities: List[str] = []
+    ownership: str = "全部"
+    keywords: List[str] = []
+    include_results: bool = False
+    exclude_kindergarten: bool = True
+    search_pdf: bool = False
+    date_from: str = ""          # YYYY-MM-DD
+    date_to: str = ""            # YYYY-MM-DD
+    only_with_date: bool = False
+    min_confidence: str = ""     # "" | "B" | "A"
+    exclude_archive: bool = True # 預設排除 2024 以前／113 學年以前之過期歷史公告
+    sort_by: str = "score"       # score | confidence | date_desc | date_asc | city
+    offset: int = 0
+    limit: int = 30
+
+
+class PdfSearchRequest(BaseModel):
+    levels: List[str] = []
+    recruit_types: List[str] = []
+    semester: str = "115-2"
+    strict_semester: bool = False
+    subjects: List[str] = []
+    cities: List[str] = []
+    ownership: str = "全部"
+    keywords: List[str] = []
+    include_results: bool = False
+    exclude_kindergarten: bool = True
+    date_from: str = ""
+    date_to: str = ""
+    only_with_date: bool = False
+    min_confidence: str = ""
+    exclude_archive: bool = True
+    sort_by: str = "score"
+    pdf_query: str = ""          # 手動輸入之 PDF 檢索科別或關鍵字（可空白，則沿用上方 subjects/keywords）
+    max_pdfs: int = 80           # 單次手動檢索最多補爬幾則公告的 PDF（0=全部）
+    fetch_missing_pdfs: bool = True
+
+
+@dataclass
+class CrawlJob:
+    job_id: str
+    req: CrawlAllRequest
+    status: str = "running"    # running | done | stopped | error
+    phase: str = "準備啟動全面爬取..."
+    started_at: float = field(default_factory=time.monotonic)
+    finished_at: Optional[float] = None
+    schools_total: int = 0
+    schools_done: int = 0
+    pool_count: int = 0
+    bodies_total: int = 0
+    bodies_done: int = 0
+    bodies_ok: int = 0
+    ssl_fallbacks: int = 0
+    portals: List[Dict[str, Any]] = field(default_factory=list)
+    error: str = ""
+    cancel_requested: bool = False
+    task: Optional[asyncio.Task] = None
+
+
+@dataclass
+class PdfSearchJob:
+    job_id: str
+    req: PdfSearchRequest
+    status: str = "running"    # running | done | stopped | error
+    phase: str = "準備針對目前篩選結果啟動 PDF 內文檢索..."
+    started_at: float = field(default_factory=time.monotonic)
+    finished_at: Optional[float] = None
+    candidates_total: int = 0
+    to_fetch_total: int = 0
+    fetched_done: int = 0
+    pdfs_parsed_ok: int = 0
+    cached_pdfs: int = 0
+    matched: List[Announcement] = field(default_factory=list)
+    error: str = ""
+    cancel_requested: bool = False
+    task: Optional[asyncio.Task] = None
+
+
+JOBS: Dict[str, CrawlJob] = {}
+PDF_JOBS: Dict[str, PdfSearchJob] = {}
+POOL_VERSION: int = 0
+FILTER_CACHE: "OrderedDict[Tuple, List[Announcement]]" = OrderedDict()
+MAX_FILTER_CACHE = 16
+
+
+def _to_slim_dict(a: Announcement) -> Dict[str, Any]:
+    """列表回應精簡序列化：同時提供公告內文頁網址與附加檔案清單，避免傳輸數千字全文造成卡頓。"""
+    body_clean = (a.body_text or "").split("【簡章PDF內文】", 1)[0].strip()
+    body_preview = (body_clean[:180] + ("…" if len(body_clean) > 180 else "")) if body_clean else ""
+    pdf_preview = (a.pdf_text[:200] + ("…" if len(a.pdf_text) > 200 else "")) if a.pdf_text else ""
+    u_low = (a.url or "").lower().split("?")[0]
+    is_file_only = any(u_low.endswith(ext) for ext in (".pdf", ".doc", ".docx", ".odt", ".zip"))
+    atts = [
+        {"name": str(x.get("name") or "附加檔案")[:100], "url": str(x.get("url") or "")}
+        for x in (a.attachment_urls or [])[:6]
+        if isinstance(x, dict) and x.get("url")
+    ]
+    return {
+        "title": a.title,
+        "url": a.url,
+        "is_file_only_url": is_file_only,
+        "attachment_urls": atts,
+        "school_name": a.school_name,
+        "school_url": a.school_url,
+        "city": a.city,
+        "levels": a.levels,
+        "ownership": a.ownership,
+        "published_date": a.published_date,
+        "source_type": a.source_type,
+        "cms_detected": a.cms_detected,
+        "snippet": (a.snippet or "")[:200],
+        "body_preview": body_preview,
+        "body_fetched": a.body_fetched,
+        "pdf_fetched": a.pdf_fetched,
+        "pdf_preview": pdf_preview,
+        "matched_excerpt": (a.matched_excerpt or "")[:240],
+        "recruit_types": a.recruit_types,
+        "semesters": a.semesters,
+        "semester_match_mode": a.semester_match_mode,
+        "subjects_matched": a.subjects_matched,
+        "is_result_notice": a.is_result_notice,
+        "is_kindergarten": a.is_kindergarten,
+        "relevance_score": a.relevance_score,
+        "confidence_grade": a.confidence_grade,
+        "confidence_score": a.confidence_score,
+        "verified_sources": (a.verified_sources or [])[:4],
+        "freshness_status": a.freshness_status,
+    }
+
+
+def _base_tag_pool(anns: List[Announcement]) -> List[Announcement]:
+    """對全部原始爬取結果做高精度雜訊濾除、跨校轉載歸屬修正、基礎標註（級別/類別/日期學期/幼教）與正規化去重。"""
+    q_none = SearchQuery(include_results=True, exclude_kindergarten=False)
+    tagged: List[Announcement] = []
+    for a in anns:
+        copy = Announcement(**a.to_dict())
+        # 自動修復舊快取中誤抓 hr.k12ea.gov.tw 導覽列／搜尋選單／XOOPS 側邊欄的汙染內文
+        if copy.body_text and is_dirty_k12ea_body(copy.body_text):
+            copy.body_text = ""
+            copy.body_fetched = False
+        if copy.snippet and is_dirty_k12ea_body(copy.snippet):
+            copy.snippet = ""
+        # 僅有共用列表頁（如 hr.k12ea.gov.tw/ptst/JobVacancy/Index）且內文僅為列表摘要時，不標記已爬內文
+        if _is_shared_list_url(copy.url) and (copy.body_text or "").strip() == (copy.snippet or "").strip():
+            copy.body_text = ""
+            copy.body_fetched = False
+        strict = copy.source_type != "portal"
+        check_text = copy.title if len(copy.title or "") >= 6 else f"{copy.title} {copy.snippet}"
+        if not is_teacher_recruitment_text(check_text, strict_action=strict):
+            continue
+        reattribute_cross_school(copy, SCHOOL_INDEX)
+        _, sc = classify_and_score(copy, q_none)
+        tagged.append(sc)
+    dedup = deduplicate_announcements(tagged)
+    dedup.sort(key=lambda x: (x.is_result_notice, x.is_kindergarten, x.city, x.school_name, x.title))
+    return dedup
+
+
+# 啟動時載入先前已爬好的池子（若有），並建立增量變動基準庫（scan_state.json）
+RAW_POOL: List[Announcement] = _base_tag_pool(load_precrawled_announcements())
+LAST_FILTERED: List[Announcement] = list(RAW_POOL)
+TRACKER = ChangeTracker(USER_DATA_DIR)
+TRACKER.seed_from_pool(RAW_POOL)
+
+
+async def _execute_full_crawl(job: CrawlJob) -> None:
+    global RAW_POOL, LAST_FILTERED, POOL_VERSION
+    req = job.req
+    collected: List[Announcement] = [] if req.clear_previous else [Announcement(**a.to_dict()) for a in RAW_POOL]
+
+    target_cities = list(dict.fromkeys([c.strip() for c in (req.crawl_cities or []) if c.strip()] + ([req.crawl_city.strip()] if req.crawl_city.strip() else [])))
+    target_levels = list(dict.fromkeys([normalize_level(l) for l in (req.crawl_levels or []) if l.strip()]))
+    scope_city_lbl = ("全台灣" if not target_cities else ("・".join(target_cities[:4]) + (f"等{len(target_cities)}縣市" if len(target_cities) > 4 else "")))
+    scope_lvl_lbl = ("全級別" if not target_levels else "/".join(target_levels))
+    scope_desc = f"{scope_city_lbl}｜{scope_lvl_lbl}"
+
+    base_schools = prioritize_schools(
+        filter_schools(
+            ALL_SCHOOLS,
+            levels=target_levels or None,
+            cities=target_cities or None,
+        ),
+        TRACKER.sites,
+    )
+    crawl_list = (
+        []
+        if req.scope == "portal"
+        else (base_schools if req.max_schools <= 0 else base_schools[: req.max_schools])
+    )
+    job.schools_total = len(crawl_list)
+
+    def _sync_pool() -> None:
+        global RAW_POOL, POOL_VERSION
+        RAW_POOL = _base_tag_pool(collected)
+        POOL_VERSION += 1
+        FILTER_CACHE.clear()
+        job.pool_count = len(RAW_POOL)
+
+    try:
+        async with PoliteHttpEngine(
+            max_concurrency=max(1, min(req.concurrency, 48)),
+            timeout_sec=max(3.0, min(req.timeout_sec, 25.0)),
+            respect_robots=True,
+        ) as engine:
+            # 階段 1：抓取相關中央與縣市官方甄選平台（依所選地區智慧過濾不相關縣市平台）
+            if req.scope in ("hybrid", "portal") and not job.cancel_requested:
+                job.phase = f"階段 1/3：抓取官方甄選平台（範圍：{scope_desc}）..."
+                p_anns, portal_statuses = await fetch_all_portals(
+                    engine, ALL_SCHOOLS, target_cities=target_cities or None
+                )
+                if target_levels:
+                    p_anns = [a for a in p_anns if (not a.levels) or any(l in target_levels for l in a.levels)]
+                collected.extend(p_anns)
+                job.portals = [
+                    {"name": p.name, "city": p.city, "url": p.url, "status": p.status.value, "count": p.count, "note": p.note}
+                    for p in portal_statuses
+                ]
+                _sync_pool()
+
+            # 階段 2：依所選「地區＋學校級別」全面爬取學校官網（同步寫入校網指紋基準供後續增量掃描）
+            if req.scope in ("hybrid", "schools") and crawl_list and not job.cancel_requested:
+                job.phase = f"階段 2/3：爬取【{scope_desc}】學校官網（0 / {len(crawl_list)} 校）..."
+                outer_sem = asyncio.Semaphore(max(1, min(req.concurrency, 42)))
+
+                async def _one(sch):
+                    if job.cancel_requested:
+                        return
+                    async with outer_sem:
+                        if job.cancel_requested:
+                            return
+                        try:
+                            anns, rep = await asyncio.wait_for(
+                                crawl_school(engine, sch, enable_js_fallback=False, max_subpages=3),
+                                timeout=28.0,
+                            )
+                            TRACKER.record_site_report(sch.code, sch.city, rep, anns)
+                            if rep.ssl_fallback:
+                                job.ssl_fallbacks += 1
+                            if anns:
+                                collected.extend(anns)
+                        except Exception:
+                            pass
+                        finally:
+                            job.schools_done += 1
+                            job.phase = f"階段 2/3：爬取【{scope_desc}】學校官網（{job.schools_done} / {job.schools_total} 校）..."
+                            if job.schools_done % 10 == 0 or job.schools_done == job.schools_total:
+                                _sync_pool()
+
+                await asyncio.gather(*(_one(s) for s in crawl_list))
+                _sync_pool()
+
+            # 階段 3：深入爬取公告詳情頁 HTML 內文與附加檔案清單（優先所選地區／級別與非榜單校網公告）
+            if req.crawl_body and RAW_POOL and not job.cancel_requested:
+                targets = [a for a in RAW_POOL if not a.body_fetched]
+                target_city_set = {c.replace("台", "臺") for c in target_cities}
+                target_lvl_set = set(target_levels)
+                targets.sort(
+                    key=lambda a: (
+                        0 if (target_city_set and a.city.replace("台", "臺") in target_city_set) else 1,
+                        0 if (target_lvl_set and any(l in target_lvl_set for l in a.levels)) else 1,
+                        1 if a.is_result_notice else 0,
+                        1 if a.is_kindergarten else 0,
+                        0 if a.source_type == "school_cms" else 1,
+                    )
+                )
+                cap = len(targets) if req.max_body_fetches <= 0 else min(len(targets), req.max_body_fetches)
+                job.bodies_total = cap
+                job.phase = f"階段 3/3：深入爬取公告詳情頁內文與附加檔案（0 / {cap} 篇）..."
+
+                def _on_body(done: int, total: int) -> None:
+                    job.bodies_done = done
+                    job.bodies_total = total
+                    job.phase = f"階段 3/3：深入爬取公告詳情頁內文與附加檔案（{done} / {total} 篇）..."
+
+                if cap > 0:
+                    job.bodies_ok = await enrich_announcements_with_body(
+                        engine, targets, max_body_fetches=cap, follow_attached_pdfs=False, on_progress=_on_body
+                    )
+                    RAW_POOL = _base_tag_pool(RAW_POOL)
+                    POOL_VERSION += 1
+                    FILTER_CACHE.clear()
+                    job.pool_count = len(RAW_POOL)
+
+        # 自動存回本機 JSON 並同步更新增量基準庫，下次可直接增量追蹤
+        try:
+            PRECRAWLED_PATH.parent.mkdir(parents=True, exist_ok=True)
+            PRECRAWLED_PATH.write_text(
+                json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
+                encoding="utf-8",
+            )
+            new_l, upd_p, _ = TRACKER.diff_announcements(RAW_POOL)
+            TRACKER.commit_diff(job.job_id, new_l, upd_p, record_events=(len(new_l) + len(upd_p) <= 150))
+        except Exception:
+            pass
+
+        LAST_FILTERED = list(RAW_POOL)
+        job.status = "stopped" if job.cancel_requested else "done"
+        job.phase = (
+            f"已停止爬取【{scope_desc}】，共保留 {len(RAW_POOL)} 筆公告（可立即切至「條件篩選」分頁查詢）"
+            if job.cancel_requested
+            else f"爬取完成【{scope_desc}】！共收集 {len(RAW_POOL)} 筆公告（含 {job.bodies_ok} 篇詳情內文），已建立基準指紋供後續增量追蹤。"
+        )
+    except Exception as exc:
+        job.status = "error"
+        job.error = f"{type(exc).__name__}: {exc}"
+        job.phase = f"發生錯誤：{job.error}"
+    finally:
+        job.finished_at = time.monotonic()
+
+
+@app.get("/", response_class=HTMLResponse)
+async def serve_index() -> HTMLResponse:
+    return HTMLResponse((APP_DIR / "web" / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/api/stats")
+async def api_stats() -> Dict[str, Any]:
+    by_city: Dict[str, Dict[str, int]] = {}
+    own_cnt = Counter()
+    for s in ALL_SCHOOLS:
+        own_cnt[s.ownership] += 1
+        c = by_city.setdefault(
+            s.city, {"total": 0, "公立": 0, "私立": 0, "高中": 0, "高職": 0, "國中": 0, "國小": 0, "特教": 0}
+        )
+        c["total"] += 1
+        if s.ownership in c:
+            c[s.ownership] += 1
+        for l in s.levels:
+            if l in c:
+                c[l] += 1
+
+    pool_city = Counter(a.city or "未標縣市" for a in RAW_POOL)
+    pool_bodies = sum(1 for a in RAW_POOL if a.body_fetched)
+    pool_pdfs = sum(1 for a in RAW_POOL if a.pdf_fetched)
+    pool_dated = sum(1 for a in RAW_POOL if a.published_date)
+    pool_atts = sum(1 for a in RAW_POOL if a.attachment_urls)
+    covered_schools = len({(a.city, a.school_name) for a in RAW_POOL if a.school_name})
+    covered_cities = len({a.city for a in RAW_POOL if a.city and a.city in by_city})
+    grade_counts = Counter(a.confidence_grade or "C" for a in RAW_POOL)
+    fresh_counts = Counter(a.freshness_status or "recent" for a in RAW_POOL)
+    multi_source = sum(1 for a in RAW_POOL if len(a.verified_sources or []) >= 2)
+    return {
+        "total_schools": len(ALL_SCHOOLS),
+        "ownership": dict(own_cnt),
+        "cities": sorted(by_city.keys()),
+        "by_city": by_city,
+        "pool_total": len(RAW_POOL),
+        "pool_active": sum(1 for a in RAW_POOL if not a.is_result_notice),
+        "pool_bodies": pool_bodies,
+        "pool_pdfs": pool_pdfs,
+        "pool_dated": pool_dated,
+        "pool_attachments": pool_atts,
+        "covered_schools": covered_schools,
+        "covered_cities": covered_cities,
+        "grade_counts": dict(grade_counts),
+        "freshness_counts": dict(fresh_counts),
+        "multi_source_count": multi_source,
+        "portals_supported": 20,
+        "pool_by_city": dict(pool_city.most_common(22)),
+        "tracker_summary": TRACKER.summary_stats(),
+    }
+
+
+@app.get("/api/crawl/count")
+async def api_crawl_count(
+    cities: str = "",
+    levels: str = "",
+) -> Dict[str, int]:
+    """回傳目前所選地區＋學校級別對應之精確學校數（自動去重完全中學多級別）。"""
+    c_list = [x.strip() for x in cities.split(",") if x.strip()]
+    l_list = [normalize_level(x) for x in levels.split(",") if x.strip()]
+    matched = filter_schools(ALL_SCHOOLS, levels=l_list or None, cities=c_list or None)
+    return {"count": len(matched), "total": len(ALL_SCHOOLS)}
+
+
+@app.post("/api/crawl/start")
+async def api_crawl_start(req: CrawlAllRequest) -> Dict[str, Any]:
+    job_id = uuid.uuid4().hex[:12]
+    job = CrawlJob(job_id=job_id, req=req)
+    JOBS[job_id] = job
+    job.task = asyncio.create_task(_execute_full_crawl(job))
+    return {"job_id": job_id, "status": job.status}
+
+
+@app.get("/api/crawl/status/{job_id}")
+async def api_crawl_status(job_id: str) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="找不到此爬取任務")
+    elapsed = round((job.finished_at or time.monotonic()) - job.started_at, 1)
+    return {
+        "job_id": job.job_id,
+        "status": job.status,
+        "phase": job.phase,
+        "elapsed_sec": elapsed,
+        "schools_total": job.schools_total,
+        "schools_done": job.schools_done,
+        "pool_count": job.pool_count,
+        "bodies_total": job.bodies_total,
+        "bodies_done": job.bodies_done,
+        "bodies_ok": job.bodies_ok,
+        "ssl_fallbacks": job.ssl_fallbacks,
+        "portals": job.portals,
+        "error": job.error,
+    }
+
+
+@app.post("/api/crawl/stop/{job_id}")
+async def api_crawl_stop(job_id: str) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="找不到此爬取任務")
+    job.cancel_requested = True
+    return {"job_id": job_id, "status": "stopping"}
+
+
+def _sort_announcements(items: List[Announcement], sort_by: str) -> List[Announcement]:
+    """依指定方式排列公告（無日期者固定置後，不污染最新／最舊排序結果）。"""
+    out = list(items)
+    mode = (sort_by or "score").strip().lower()
+    if mode == "date_desc":
+        # 有日期優先，日期新→舊，再依關聯度
+        out.sort(key=lambda a: (0 if a.published_date else 1, a.city, a.school_name))
+        dated = [a for a in out if a.published_date]
+        undated = [a for a in out if not a.published_date]
+        dated.sort(key=lambda a: (a.published_date, a.relevance_score), reverse=True)
+        return dated + undated
+    if mode == "date_asc":
+        # 有日期優先，日期舊→新，無日期置後
+        dated = [a for a in out if a.published_date]
+        undated = [a for a in out if not a.published_date]
+        dated.sort(key=lambda a: (a.published_date, -a.relevance_score, a.city, a.school_name))
+        return dated + undated
+    if mode == "confidence":
+        out.sort(
+            key=lambda a: (
+                a.confidence_score,
+                len(a.verified_sources or []),
+                1 if a.published_date else 0,
+                a.published_date or "",
+                a.relevance_score,
+            ),
+            reverse=True,
+        )
+        return out
+    if mode == "city":
+        out.sort(key=lambda a: (a.city, a.school_name, "" if not a.published_date else "0", a.title))
+        return out
+    # 預設 score：關聯度高→低，同分依信效度與公告日期新→舊
+    out.sort(
+        key=lambda a: (
+            a.relevance_score,
+            a.confidence_score,
+            1 if a.published_date else 0,
+            a.published_date or "",
+        ),
+        reverse=True,
+    )
+    return out
+
+
+@app.get("/api/pool")
+async def api_pool(
+    q: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    only_with_date: bool = False,
+    min_confidence: str = "",
+    exclude_archive: bool = False,
+    sort_by: str = "default",
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=30, ge=1, le=200),
+) -> Dict[str, Any]:
+    """回傳整組已爬公告名單（支援快速搜尋、公告日期區間、信效度篩選與多種排序）。"""
+    items = RAW_POOL
+    kw = q.strip().lower()
+    if kw:
+        items = [
+            a for a in items
+            if kw in a.title.lower() or kw in a.school_name.lower() or kw in a.city.lower() or kw in a.body_text.lower()
+        ]
+    df = date_from.strip()
+    dt = date_to.strip()
+    if only_with_date or df or dt:
+        items = [
+            a for a in items
+            if a.published_date
+            and (not df or a.published_date >= df)
+            and (not dt or a.published_date <= dt)
+        ]
+    mc = min_confidence.strip().upper()
+    if mc == "A":
+        items = [a for a in items if a.confidence_grade == "A"]
+    elif mc == "B":
+        items = [a for a in items if a.confidence_grade in ("A", "B")]
+    if exclude_archive:
+        items = [a for a in items if a.freshness_status != "archive"]
+    if sort_by in ("date_desc", "date_asc", "city", "confidence"):
+        items = _sort_announcements(items, sort_by)
+    page = items[offset : offset + limit]
+    return {
+        "total": len(items),
+        "pool_total": len(RAW_POOL),
+        "bodies_total": sum(1 for a in RAW_POOL if a.body_fetched),
+        "dated_total": sum(1 for a in RAW_POOL if a.published_date),
+        "offset": offset,
+        "limit": limit,
+        "has_more": (offset + len(page)) < len(items),
+        "items": [_to_slim_dict(a) for a in page],
+    }
+
+
+@app.post("/api/filter")
+async def api_filter(req: FilterRequest) -> Dict[str, Any]:
+    """後置規則篩選（內建 LRU 結果快取＋公告日期區間篩選＋信效度篩選＋精簡分批緩衝）。"""
+    global LAST_FILTERED
+    t0 = time.monotonic()
+    norm_levels = tuple(sorted({normalize_level(x) for x in req.levels if x}))
+    norm_types = tuple(sorted({normalize_recruit_type(x) for x in req.recruit_types if x}))
+    norm_sem = req.semester.strip()
+    norm_subjs = tuple(x.strip() for x in req.subjects if x.strip())
+    norm_cities = tuple(sorted({x.strip() for x in req.cities if x.strip()}))
+    norm_kws = tuple(x.strip() for x in req.keywords if x.strip())
+    norm_df = req.date_from.strip()
+    norm_dt = req.date_to.strip()
+    norm_mc = (req.min_confidence or "").strip().upper()
+    norm_sort = (req.sort_by or "score").strip().lower()
+    limit = max(1, min(req.limit, 200))
+    offset = max(0, req.offset)
+
+    cache_key = (
+        POOL_VERSION,
+        norm_levels,
+        norm_types,
+        norm_sem,
+        req.strict_semester,
+        norm_subjs,
+        norm_cities,
+        req.ownership,
+        norm_kws,
+        req.include_results,
+        req.exclude_kindergarten,
+        req.search_pdf,
+        norm_df,
+        norm_dt,
+        req.only_with_date,
+        norm_mc,
+        req.exclude_archive,
+        norm_sort,
+    )
+
+    cache_hit = cache_key in FILTER_CACHE
+    if cache_hit:
+        matched = FILTER_CACHE[cache_key]
+        FILTER_CACHE.move_to_end(cache_key)
+    else:
+        query = SearchQuery(
+            levels=list(norm_levels),
+            recruit_types=list(norm_types),
+            semester=norm_sem,
+            subjects=list(norm_subjs),
+            cities=list(norm_cities),
+            ownership=req.ownership,
+            keywords=list(norm_kws),
+            include_results=req.include_results,
+            exclude_kindergarten=req.exclude_kindergarten,
+            strict_semester=req.strict_semester,
+            search_pdf=req.search_pdf,
+            date_from=norm_df,
+            date_to=norm_dt,
+            only_with_date=req.only_with_date,
+            min_confidence=norm_mc,
+            exclude_archive=req.exclude_archive,
+        )
+        matched = []
+        for a in RAW_POOL:
+            ok, scored = classify_and_score(Announcement(**a.to_dict()), query)
+            if ok:
+                matched.append(scored)
+        matched = deduplicate_announcements(matched)
+        matched = _sort_announcements(matched, norm_sort)
+        FILTER_CACHE[cache_key] = matched
+        if len(FILTER_CACHE) > MAX_FILTER_CACHE:
+            FILTER_CACHE.popitem(last=False)
+
+    LAST_FILTERED = matched
+    page = matched[offset : offset + limit]
+    return {
+        "elapsed_ms": round((time.monotonic() - t0) * 1000, 1),
+        "cache_hit": cache_hit,
+        "pool_total": len(RAW_POOL),
+        "total_matched": len(matched),
+        "search_pdf": req.search_pdf,
+        "sort_by": norm_sort,
+        "offset": offset,
+        "limit": limit,
+        "has_more": (offset + len(page)) < len(matched),
+        "items": [_to_slim_dict(a) for a in page],
+    }
+
+
+def _split_pdf_terms(raw: str) -> Tuple[List[str], List[str]]:
+    """將使用者手動輸入的 PDF 檢索字串拆成 (已收錄科別同義詞表之科別, 一般關鍵字)。"""
+    import re as _re
+
+    tokens = [t.strip() for t in _re.split(r"[\s,，、;；]+", raw or "") if t.strip()]
+    subjs: List[str] = []
+    kws: List[str] = []
+    for t in tokens:
+        if t in SUBJECT_SYNONYMS:
+            if t not in subjs:
+                subjs.append(t)
+        else:
+            if t not in kws:
+                kws.append(t)
+    return subjs, kws
+
+
+async def _execute_pdf_search(job: PdfSearchJob) -> None:
+    """針對使用者「篩選後手動啟動」的候選公告集合，即時下載解析 PDF 簡章並執行全文檢索。"""
+    global POOL_VERSION, LAST_FILTERED
+    req = job.req
+    try:
+        norm_levels = [normalize_level(x) for x in req.levels if x]
+        norm_types = [normalize_recruit_type(x) for x in req.recruit_types if x]
+        norm_sem = req.semester.strip()
+        norm_cities = [x.strip() for x in req.cities if x.strip()]
+        norm_df = req.date_from.strip()
+        norm_dt = req.date_to.strip()
+
+        # 1. 先依結構條件（縣市／級別／教職類別／學期／公告日期區間／公私立／排除放榜與幼教）選出候選池
+        struct_query = SearchQuery(
+            levels=norm_levels,
+            recruit_types=norm_types,
+            semester=norm_sem,
+            subjects=[],
+            cities=norm_cities,
+            ownership=req.ownership,
+            keywords=[],
+            include_results=req.include_results,
+            exclude_kindergarten=req.exclude_kindergarten,
+            strict_semester=req.strict_semester,
+            search_pdf=True,
+            date_from=norm_df,
+            date_to=norm_dt,
+            only_with_date=req.only_with_date,
+            min_confidence=req.min_confidence,
+            exclude_archive=req.exclude_archive,
+        )
+        candidates: List[Announcement] = []
+        for a in RAW_POOL:
+            ok, _ = classify_and_score(Announcement(**a.to_dict()), struct_query)
+            if ok:
+                candidates.append(a)
+
+        job.candidates_total = len(candidates)
+        job.cached_pdfs = sum(1 for a in candidates if a.pdf_fetched and a.pdf_text)
+
+        # 2. 若有未解析過 PDF 的候選公告，即時補抓詳情頁附件並下載解析 PDF
+        if req.fetch_missing_pdfs and candidates and not job.cancel_requested:
+            need = [a for a in candidates if not a.pdf_fetched]
+            cap = len(need) if req.max_pdfs <= 0 else min(len(need), req.max_pdfs)
+            job.to_fetch_total = cap
+            if cap > 0:
+                job.phase = f"正在解析篩選結果之 PDF 簡章內文（0 / {cap} 則公告，已有 {job.cached_pdfs} 篇快取）..."
+
+                def _on_pdf_prog(done: int, total: int, parsed_ok: int) -> None:
+                    job.fetched_done = done
+                    job.to_fetch_total = total
+                    job.pdfs_parsed_ok = parsed_ok
+                    job.phase = f"正在解析篩選結果之 PDF 簡章內文（{done} / {total} 則公告｜新解析 {parsed_ok} 份 PDF｜原快取 {job.cached_pdfs} 份）..."
+
+                async with PoliteHttpEngine(max_concurrency=12, timeout_sec=12.0, respect_robots=False, max_retries=0) as engine:
+                    await enrich_announcements_with_pdfs(
+                        engine,
+                        candidates,
+                        max_pdfs=cap,
+                        on_progress=_on_pdf_prog,
+                        should_cancel=lambda: job.cancel_requested,
+                    )
+
+                POOL_VERSION += 1
+                FILTER_CACHE.clear()
+                try:
+                    PRECRAWLED_PATH.write_text(
+                        json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+
+        # 3. 組合 PDF 檢索條件（手動輸入之 pdf_query 優先，並合併上方已設之科別／關鍵字）
+        pdf_subjs, pdf_kws = _split_pdf_terms(req.pdf_query)
+        combined_subjs = list(dict.fromkeys([x.strip() for x in req.subjects if x.strip()] + pdf_subjs))
+        combined_kws = list(dict.fromkeys([x.strip() for x in req.keywords if x.strip()] + pdf_kws))
+
+        final_query = SearchQuery(
+            levels=norm_levels,
+            recruit_types=norm_types,
+            semester=norm_sem,
+            subjects=combined_subjs,
+            cities=norm_cities,
+            ownership=req.ownership,
+            keywords=combined_kws,
+            include_results=req.include_results,
+            exclude_kindergarten=req.exclude_kindergarten,
+            strict_semester=req.strict_semester,
+            search_pdf=True,
+            date_from=norm_df,
+            date_to=norm_dt,
+            only_with_date=req.only_with_date,
+            min_confidence=req.min_confidence,
+            exclude_archive=req.exclude_archive,
+        )
+        hits: List[Announcement] = []
+        for a in candidates:
+            ok, scored = classify_and_score(Announcement(**a.to_dict()), final_query)
+            if ok:
+                hits.append(scored)
+        hits = deduplicate_announcements(hits)
+        hits = _sort_announcements(hits, req.sort_by)
+        job.matched = hits
+        LAST_FILTERED = hits
+
+        total_pdfs_ready = sum(1 for a in candidates if a.pdf_fetched and a.pdf_text)
+        job.status = "stopped" if job.cancel_requested else "done"
+        job.phase = (
+            f"PDF 內文檢索已停止：目前於 {job.candidates_total} 筆篩選候選中命中 {len(hits)} 筆（共 {total_pdfs_ready} 份 PDF 可檢索）。"
+            if job.cancel_requested
+            else f"PDF 內文檢索完成！於 {job.candidates_total} 筆篩選候選（含 {total_pdfs_ready} 份已解析 PDF 簡章）中命中 {len(hits)} 筆。"
+        )
+    except Exception as exc:
+        job.status = "error"
+        job.error = f"{type(exc).__name__}: {exc}"
+        job.phase = f"PDF 內文檢索發生錯誤：{job.error}"
+    finally:
+        job.finished_at = time.monotonic()
+
+
+@app.post("/api/pdf_search/start")
+async def api_pdf_search_start(req: PdfSearchRequest) -> Dict[str, Any]:
+    """手動針對目前篩選條件啟動 PDF 簡章內文檢索（含即時下載解析與快取）。"""
+    job_id = uuid.uuid4().hex[:12]
+    job = PdfSearchJob(job_id=job_id, req=req)
+    PDF_JOBS[job_id] = job
+    job.task = asyncio.create_task(_execute_pdf_search(job))
+    return {"job_id": job_id, "status": job.status}
+
+
+@app.get("/api/pdf_search/status/{job_id}")
+async def api_pdf_search_status(
+    job_id: str,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=30, ge=1, le=200),
+) -> Dict[str, Any]:
+    job = PDF_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="PDF search job not found")
+    elapsed = (job.finished_at or time.monotonic()) - job.started_at
+    page = job.matched[offset : offset + limit]
+    return {
+        "job_id": job.job_id,
+        "status": job.status,
+        "phase": job.phase,
+        "elapsed_sec": round(elapsed, 1),
+        "candidates_total": job.candidates_total,
+        "to_fetch_total": job.to_fetch_total,
+        "fetched_done": job.fetched_done,
+        "pdfs_parsed_ok": job.pdfs_parsed_ok,
+        "cached_pdfs": job.cached_pdfs,
+        "total_matched": len(job.matched),
+        "offset": offset,
+        "limit": limit,
+        "has_more": (offset + len(page)) < len(job.matched),
+        "items": [_to_slim_dict(a) for a in page],
+        "error": job.error,
+    }
+
+
+@app.post("/api/pdf_search/stop/{job_id}")
+async def api_pdf_search_stop(job_id: str) -> Dict[str, Any]:
+    job = PDF_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="PDF search job not found")
+    job.cancel_requested = True
+    return {"job_id": job_id, "cancel_requested": True}
+
+
+@app.get("/api/schools")
+async def api_schools(
+    city: str = "",
+    level: str = "",
+    ownership: str = "全部",
+    q: str = "",
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> Dict[str, Any]:
+    filtered = filter_schools(
+        ALL_SCHOOLS,
+        levels=[normalize_level(level)] if level else None,
+        cities=[city] if city else None,
+        ownership=ownership,
+        name_query=q,
+    )
+    page = filtered[offset : offset + limit]
+    return {
+        "total": len(filtered),
+        "items": [
+            {
+                "code": s.code,
+                "name": s.name,
+                "ownership": s.ownership,
+                "levels": s.levels,
+                "city": s.city,
+                "url": s.url,
+            }
+            for s in page
+        ],
+    }
+
+
+@app.get("/api/download/list.txt")
+async def api_download_list_txt() -> PlainTextResponse:
+    lp = _resolve_list_txt()
+    content = (
+        lp.read_text(encoding="utf-8")
+        if lp and lp.exists()
+        else "\n".join(f"{s.code}\t{s.name}\t{s.ownership}\t{'/'.join(s.levels)}\t{s.city}\t{s.url}" for s in ALL_SCHOOLS)
+    )
+    return PlainTextResponse(content=content, headers={"Content-Disposition": "attachment; filename=list.txt"})
+
+
+@app.get("/api/export/{scope}/{fmt}")
+async def api_export(scope: str, fmt: str):
+    source = RAW_POOL if scope == "all" else LAST_FILTERED
+    fname = f"teacher_{scope}_results.{fmt.lower()}"
+    if fmt.lower() == "csv":
+        buf = io.StringIO()
+        buf.write("\ufeff")
+        w = csv.writer(buf)
+        w.writerow([
+            "縣市", "級別", "公私立", "學校名稱", "學校官網", "教職類別", "學期",
+            "學期匹配", "命中科別", "已爬網頁內文", "已解析PDF", "內文／PDF命中摘錄",
+            "公告日期", "公告標題", "公告內文網址", "附加檔案連結", "來源", "評分",
+        ])
+        for a in source:
+            att_str = " | ".join(
+                f"{x.get('name', '附件')}: {x.get('url', '')}"
+                for x in (a.attachment_urls or [])
+                if isinstance(x, dict) and x.get("url")
+            )
+            w.writerow([
+                a.city, "/".join(a.levels), a.ownership, a.school_name, a.school_url,
+                "/".join(a.recruit_types), ",".join(a.semesters), a.semester_match_mode,
+                ",".join(a.subjects_matched), "是" if a.body_fetched else "否",
+                "是" if a.pdf_fetched else "否", a.matched_excerpt, a.published_date,
+                a.title, a.url, att_str, a.cms_detected, a.relevance_score,
+            ])
+        return StreamingResponse(
+            iter([buf.getvalue().encode("utf-8")]),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename={fname}"},
+        )
+    return JSONResponse(
+        content=[a.to_dict() for a in source],
+        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    )
+
+
+# ===========================================================================
+# 增量變動掃描與定時自動追蹤排程器（v5.2）
+# ===========================================================================
+
+
+class WatchFilterConfig(BaseModel):
+    levels: List[str] = []
+    recruit_types: List[str] = []
+    semester: str = ""
+    subjects: List[str] = []
+    cities: List[str] = []
+    keywords: List[str] = []
+    include_results: bool = False
+    exclude_kindergarten: bool = True
+
+
+class TrackerConfigRequest(BaseModel):
+    interval_minutes: int = 30
+    scope: str = "hybrid"         # portal | hybrid | schools
+    cities: List[str] = []
+    levels: List[str] = []
+    max_schools: int = 120
+    crawl_body_for_new: bool = True
+    webhook_url: str = ""
+    run_immediately: bool = True
+    watch_filter: WatchFilterConfig = WatchFilterConfig()
+
+
+@dataclass
+class TrackerRuntime:
+    scheduler_enabled: bool = False
+    is_scanning: bool = False
+    phase: str = "待命中（按下「立即增量掃描」或「啟動定時追蹤」開始檢查新變動）"
+    sites_total: int = 0
+    sites_done: int = 0
+    sites_304: int = 0
+    sites_hash_skipped: int = 0
+    sites_error_skipped: int = 0
+    sites_changed: int = 0
+    last_new_count: int = 0
+    last_updated_count: int = 0
+    last_matched_count: int = 0
+    next_run_epoch: Optional[float] = None
+    cancel_requested: bool = False
+    scan_task: Optional[asyncio.Task] = None
+    scheduler_task: Optional[asyncio.Task] = None
+
+
+TRACKER_RT = TrackerRuntime()
+
+
+def _apply_tracker_config(req: TrackerConfigRequest) -> None:
+    TRACKER.tracker_config.update({
+        "interval_minutes": max(5, min(int(req.interval_minutes or 30), 1440)),
+        "scope": req.scope if req.scope in ("portal", "hybrid", "schools") else "hybrid",
+        "cities": [c.strip() for c in (req.cities or []) if c.strip()],
+        "levels": [normalize_level(l) for l in (req.levels or []) if l.strip()],
+        "max_schools": max(0, int(req.max_schools or 0)),
+        "crawl_body_for_new": bool(req.crawl_body_for_new),
+        "webhook_url": (req.webhook_url or "").strip(),
+        "watch_filter": req.watch_filter.model_dump(),
+    })
+    TRACKER.save()
+
+
+def _match_watch_filter(ann: Announcement, wf: Dict[str, Any]) -> Tuple[bool, Announcement]:
+    q = SearchQuery(
+        levels=[normalize_level(x) for x in (wf.get("levels") or []) if x],
+        recruit_types=[normalize_recruit_type(x) for x in (wf.get("recruit_types") or []) if x],
+        semester=str(wf.get("semester") or "").strip(),
+        subjects=[x for x in (wf.get("subjects") or []) if x],
+        cities=[x for x in (wf.get("cities") or []) if x],
+        keywords=[x for x in (wf.get("keywords") or []) if x],
+        include_results=bool(wf.get("include_results", False)),
+        exclude_kindergarten=bool(wf.get("exclude_kindergarten", True)),
+        exclude_archive=True,
+    )
+    copy = Announcement(**ann.to_dict())
+    return classify_and_score(copy, q)
+
+
+async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
+    """
+    核心增量掃描引擎：
+    1. 僅檢查指定範圍內之官方平台與校網（自動送 HTTP 304 條件請求＋比對頁面／公告板指紋＋冷卻連續失效站台）。
+    2. 比對基準庫 `known_announcements`，精準切分出「🆕 新公告」與「✏️ 更新公告」。
+    3. 僅對新變動公告爬取詳情頁內文，合併回 RAW_POOL 並寫入變動動態與選用 Webhook 通知。
+    """
+    global RAW_POOL, LAST_FILTERED, POOL_VERSION
+    if TRACKER_RT.is_scanning:
+        return {"status": "already_running"}
+
+    cfg = TRACKER.tracker_config
+    run_id = f"inc-{uuid.uuid4().hex[:8]}"
+    t0 = time.monotonic()
+    started_iso = time.strftime("%Y-%m-%d %H:%M:%S")
+
+    TRACKER_RT.is_scanning = True
+    TRACKER_RT.cancel_requested = False
+    TRACKER_RT.sites_total = 0
+    TRACKER_RT.sites_done = 0
+    TRACKER_RT.sites_304 = 0
+    TRACKER_RT.sites_hash_skipped = 0
+    TRACKER_RT.sites_error_skipped = 0
+    TRACKER_RT.sites_changed = 0
+    TRACKER_RT.phase = "增量掃描啟動：檢查官方平台與已建檔校網指紋..."
+
+    target_cities: List[str] = list(cfg.get("cities") or [])
+    target_levels: List[str] = list(cfg.get("levels") or [])
+    scope: str = str(cfg.get("scope") or "hybrid")
+    max_schools: int = int(cfg.get("max_schools") or 0)
+    crawl_body_new: bool = bool(cfg.get("crawl_body_for_new", True))
+    fresh_candidates: List[Announcement] = []
+    bodies_fetched = 0
+
+    try:
+        async with PoliteHttpEngine(max_concurrency=32, timeout_sec=10.0, respect_robots=True) as engine:
+            # 1. 官方平台增量檢查
+            if scope in ("hybrid", "portal") and not TRACKER_RT.cancel_requested:
+                TRACKER_RT.phase = "增量掃描 1/3：檢查全國與縣市官方甄選平台..."
+                p_anns, _p_stats = await fetch_all_portals(
+                    engine, ALL_SCHOOLS, target_cities=target_cities or None
+                )
+                if target_levels:
+                    p_anns = [a for a in p_anns if (not a.levels) or any(l in target_levels for l in a.levels)]
+                fresh_candidates.extend(p_anns)
+
+            # 2. 學校官網三層增量檢查（HTTP 304 -> 頁面指紋 -> 公告板指紋）
+            if scope in ("hybrid", "schools") and not TRACKER_RT.cancel_requested:
+                base_schools = prioritize_schools(
+                    filter_schools(
+                        ALL_SCHOOLS,
+                        levels=target_levels or None,
+                        cities=target_cities or None,
+                    ),
+                    TRACKER.sites,
+                )
+                scan_list = base_schools if max_schools <= 0 else base_schools[:max_schools]
+                TRACKER_RT.sites_total = len(scan_list)
+                TRACKER_RT.phase = f"增量掃描 2/3：比對校網指紋（0 / {len(scan_list)} 校）..."
+                outer_sem = asyncio.Semaphore(28)
+
+                async def _check_school(sch) -> None:
+                    if TRACKER_RT.cancel_requested:
+                        return
+                    # 連續失效站台 6 小時自動冷卻，不拖慢定時掃描
+                    if TRACKER.should_skip_site(sch.code):
+                        TRACKER_RT.sites_error_skipped += 1
+                        TRACKER_RT.sites_done += 1
+                        return
+                    async with outer_sem:
+                        if TRACKER_RT.cancel_requested:
+                            return
+                        try:
+                            prior = TRACKER.get_site_state(sch.code)
+                            anns, rep = await asyncio.wait_for(
+                                crawl_school(engine, sch, enable_js_fallback=False, max_subpages=2, prior_state=prior),
+                                timeout=20.0,
+                            )
+                            outcome = TRACKER.record_site_report(sch.code, sch.city, rep, anns)
+                            if outcome == "304_skipped":
+                                TRACKER_RT.sites_304 += 1
+                            elif outcome == "hash_skipped":
+                                TRACKER_RT.sites_hash_skipped += 1
+                            elif outcome == "changed":
+                                TRACKER_RT.sites_changed += 1
+                                if anns:
+                                    fresh_candidates.extend(anns)
+                        except Exception:
+                            pass
+                        finally:
+                            TRACKER_RT.sites_done += 1
+                            if TRACKER_RT.sites_done % 5 == 0 or TRACKER_RT.sites_done == TRACKER_RT.sites_total:
+                                TRACKER_RT.phase = (
+                                    f"增量掃描 2/3：已查 {TRACKER_RT.sites_done}/{TRACKER_RT.sites_total} 校"
+                                    f"（304略過 {TRACKER_RT.sites_304}｜指紋未變 {TRACKER_RT.sites_hash_skipped}｜有變動 {TRACKER_RT.sites_changed}）"
+                                )
+
+                await asyncio.gather(*(_check_school(s) for s in scan_list))
+
+            # 3. 雜訊濾除、校名歸屬修正與公告級別增量 Diff
+            q_none = SearchQuery(include_results=True, exclude_kindergarten=False)
+            cleaned_fresh: List[Announcement] = []
+            for a in fresh_candidates:
+                strict = a.source_type != "portal"
+                chk = a.title if len(a.title or "") >= 6 else f"{a.title} {a.snippet}"
+                if not is_teacher_recruitment_text(chk, strict_action=strict):
+                    continue
+                reattribute_cross_school(a, SCHOOL_INDEX)
+                _, sc = classify_and_score(a, q_none)
+                cleaned_fresh.append(sc)
+            cleaned_fresh = deduplicate_announcements(cleaned_fresh)
+
+            new_list, updated_pairs, unchanged_cnt = TRACKER.diff_announcements(cleaned_fresh)
+            delta_items = list(new_list) + [a for a, _prev in updated_pairs]
+
+            # 4. 僅針對「真正新增或更新」的變動公告爬取詳情頁內文與附檔！
+            if crawl_body_new and delta_items and not TRACKER_RT.cancel_requested:
+                cap = min(len(delta_items), 80)
+                TRACKER_RT.phase = f"增量掃描 3/3：僅對 {cap} 則新變動公告爬取詳情頁內文..."
+                bodies_fetched = await enrich_announcements_with_body(
+                    engine, delta_items, max_body_fetches=cap, follow_attached_pdfs=False
+                )
+                # 內文補齊後重新分類與評分
+                for i, a in enumerate(new_list):
+                    _, new_list[i] = classify_and_score(a, q_none)
+                for i, (a, pt) in enumerate(updated_pairs):
+                    _, sc_a = classify_and_score(a, q_none)
+                    updated_pairs[i] = (sc_a, pt)
+
+        # 5. 比對使用者追蹤條件（watch_filter）
+        wf = cfg.get("watch_filter") or {}
+        matched_keys: set[str] = set()
+        for a in delta_items:
+            ok_m, scored_m = _match_watch_filter(a, wf)
+            if ok_m:
+                a.subjects_matched = scored_m.subjects_matched
+                if scored_m.matched_excerpt:
+                    a.matched_excerpt = scored_m.matched_excerpt
+                matched_keys.add(announcement_key(a))
+
+        # 6. 將新變動合併回主公告池 RAW_POOL 並持久化
+        if delta_items:
+            RAW_POOL = _base_tag_pool(RAW_POOL + delta_items)
+            POOL_VERSION += 1
+            FILTER_CACHE.clear()
+            LAST_FILTERED = list(RAW_POOL)
+            try:
+                PRECRAWLED_PATH.parent.mkdir(parents=True, exist_ok=True)
+                PRECRAWLED_PATH.write_text(
+                    json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
+
+        created_events = TRACKER.commit_diff(
+            run_id=run_id,
+            new_list=new_list,
+            updated_pairs=updated_pairs,
+            matched_keys=matched_keys,
+            record_events=True,
+        )
+
+        # 7. 若設定了 Webhook 且有符合追蹤條件的新公告，發送即時推播
+        alert_events = [ev for ev in created_events if ev.get("matched_watch_filter")]
+        webhook_status = ""
+        if alert_events and cfg.get("webhook_url"):
+            ok_wh, wh_msg = await send_webhook_notification(str(cfg["webhook_url"]), alert_events)
+            webhook_status = f"Webhook {'成功' if ok_wh else '失敗'}({wh_msg})"
+
+        duration = round(time.monotonic() - t0, 1)
+        run_summary = {
+            "run_id": run_id,
+            "started_at": started_iso,
+            "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "duration_sec": duration,
+            "trigger": trigger,
+            "scope": scope,
+            "sites_checked": TRACKER_RT.sites_done,
+            "sites_304": TRACKER_RT.sites_304,
+            "sites_hash_skipped": TRACKER_RT.sites_hash_skipped,
+            "sites_error_skipped": TRACKER_RT.sites_error_skipped,
+            "sites_changed": TRACKER_RT.sites_changed,
+            "total_scanned": len(cleaned_fresh),
+            "new_count": len(new_list),
+            "updated_count": len(updated_pairs),
+            "unchanged_count": unchanged_cnt,
+            "bodies_fetched": bodies_fetched,
+            "alert_matched_count": len(alert_events),
+            "webhook_status": webhook_status,
+        }
+        TRACKER.record_run(run_summary)
+
+        TRACKER_RT.last_new_count = len(new_list)
+        TRACKER_RT.last_updated_count = len(updated_pairs)
+        TRACKER_RT.last_matched_count = len(alert_events)
+        skipped_total = TRACKER_RT.sites_304 + TRACKER_RT.sites_hash_skipped + TRACKER_RT.sites_error_skipped
+        TRACKER_RT.phase = (
+            f"增量掃描完成（{duration}秒）：新增 {len(new_list)} 則、更新 {len(updated_pairs)} 則"
+            f"（符合追蹤條件 {len(alert_events)} 則｜略過未變動校網 {skipped_total} 校）"
+            + (f"｜{webhook_status}" if webhook_status else "")
+        )
+        return run_summary
+    except Exception as exc:
+        TRACKER_RT.phase = f"增量掃描發生錯誤：{type(exc).__name__}: {exc}"
+        return {"error": str(exc)}
+    finally:
+        TRACKER_RT.is_scanning = False
+
+
+async def _scheduler_loop(run_immediately: bool = True) -> None:
+    first = True
+    try:
+        while TRACKER_RT.scheduler_enabled:
+            if not first or run_immediately:
+                TRACKER_RT.next_run_epoch = None
+                await _execute_incremental_scan(trigger="scheduled")
+            first = False
+            if not TRACKER_RT.scheduler_enabled:
+                break
+            interval_sec = max(60, int(TRACKER.tracker_config.get("interval_minutes") or 30) * 60)
+            TRACKER_RT.next_run_epoch = time.time() + interval_sec
+            # 每秒檢查一次取消旗標，讓停止指令即時生效
+            remaining = interval_sec
+            while remaining > 0 and TRACKER_RT.scheduler_enabled:
+                await asyncio.sleep(min(1.0, remaining))
+                remaining -= 1
+    except asyncio.CancelledError:
+        pass
+    finally:
+        TRACKER_RT.next_run_epoch = None
+
+
+@app.get("/api/tracker/status")
+async def api_tracker_status() -> Dict[str, Any]:
+    next_in_sec = None
+    next_at_str = ""
+    if TRACKER_RT.scheduler_enabled and TRACKER_RT.next_run_epoch:
+        diff = max(0, int(TRACKER_RT.next_run_epoch - time.time()))
+        next_in_sec = diff
+        next_at_str = time.strftime("%H:%M:%S", time.localtime(TRACKER_RT.next_run_epoch))
+    return {
+        "scheduler_enabled": TRACKER_RT.scheduler_enabled,
+        "is_scanning": TRACKER_RT.is_scanning,
+        "phase": TRACKER_RT.phase,
+        "sites_total": TRACKER_RT.sites_total,
+        "sites_done": TRACKER_RT.sites_done,
+        "sites_304": TRACKER_RT.sites_304,
+        "sites_hash_skipped": TRACKER_RT.sites_hash_skipped,
+        "sites_error_skipped": TRACKER_RT.sites_error_skipped,
+        "sites_changed": TRACKER_RT.sites_changed,
+        "next_run_in_sec": next_in_sec,
+        "next_run_at": next_at_str,
+        "config": TRACKER.tracker_config,
+        "stats": TRACKER.summary_stats(),
+        "pool_total": len(RAW_POOL),
+    }
+
+
+@app.get("/api/tracker/history")
+async def api_tracker_history(
+    only_matched: bool = False,
+    only_unread: bool = False,
+    limit: int = Query(default=120, ge=1, le=500),
+) -> Dict[str, Any]:
+    evs = TRACKER.events
+    if only_matched:
+        evs = [e for e in evs if e.get("matched_watch_filter", True)]
+    if only_unread:
+        evs = [e for e in evs if not e.get("seen")]
+    sites_sorted = sorted(
+        TRACKER.sites.values(),
+        key=lambda s: (str(s.get("last_changed_at") or ""), str(s.get("last_checked_at") or "")),
+        reverse=True,
+    )[:200]
+    return {
+        "events": evs[:limit],
+        "events_total": len(evs),
+        "runs": TRACKER.runs[:30],
+        "sites": sites_sorted,
+        "sites_total": len(TRACKER.sites),
+        "stats": TRACKER.summary_stats(),
+    }
+
+
+@app.post("/api/tracker/run_once")
+async def api_tracker_run_once(req: TrackerConfigRequest) -> Dict[str, Any]:
+    _apply_tracker_config(req)
+    if TRACKER_RT.is_scanning:
+        return {"status": "already_running", "phase": TRACKER_RT.phase}
+    TRACKER_RT.scan_task = asyncio.create_task(_execute_incremental_scan(trigger="manual"))
+    return {"status": "started"}
+
+
+@app.post("/api/tracker/start")
+async def api_tracker_start(req: TrackerConfigRequest) -> Dict[str, Any]:
+    _apply_tracker_config(req)
+    TRACKER.tracker_config["enabled"] = True
+    TRACKER.save()
+    if TRACKER_RT.scheduler_task and not TRACKER_RT.scheduler_task.done():
+        TRACKER_RT.scheduler_enabled = False
+        TRACKER_RT.scheduler_task.cancel()
+        try:
+            await TRACKER_RT.scheduler_task
+        except Exception:
+            pass
+    TRACKER_RT.scheduler_enabled = True
+    if not req.run_immediately:
+        TRACKER_RT.next_run_epoch = time.time() + max(60, int(TRACKER.tracker_config["interval_minutes"]) * 60)
+    TRACKER_RT.scheduler_task = asyncio.create_task(_scheduler_loop(run_immediately=req.run_immediately))
+    return {"status": "scheduled", "interval_minutes": TRACKER.tracker_config["interval_minutes"]}
+
+
+@app.post("/api/tracker/stop")
+async def api_tracker_stop() -> Dict[str, Any]:
+    TRACKER_RT.scheduler_enabled = False
+    TRACKER_RT.cancel_requested = True
+    TRACKER_RT.next_run_epoch = None
+    TRACKER.tracker_config["enabled"] = False
+    TRACKER.save()
+    if TRACKER_RT.scheduler_task and not TRACKER_RT.scheduler_task.done():
+        TRACKER_RT.scheduler_task.cancel()
+    TRACKER_RT.phase = "定時追蹤已停止（基準指紋與歷史紀錄已保留，隨時可重新啟動）"
+    return {"status": "stopped"}
+
+
+@app.post("/api/tracker/mark_seen")
+async def api_tracker_mark_seen() -> Dict[str, Any]:
+    cnt = TRACKER.mark_all_seen()
+    return {"marked": cnt, "stats": TRACKER.summary_stats()}
+
+
+@app.post("/api/tracker/clear_history")
+async def api_tracker_clear_history() -> Dict[str, Any]:
+    TRACKER.clear_history()
+    return {"cleared": True, "stats": TRACKER.summary_stats()}
+
+
+# ===========================================================================
+# 雲端靜態公開網站匯出與一鍵發布 API（v5.4）
+# ===========================================================================
+
+
+class CloudPublishRequest(BaseModel):
+    repo: str = ""
+    branch: str = "main"
+    token: str = ""
+    prefix: str = "cloud_site/data"
+    update_note: str = ""
+
+
+@app.post("/api/cloud/export")
+async def api_cloud_export(note: str = "本機 Web GUI 匯出最新資料") -> Dict[str, Any]:
+    """將目前 RAW_POOL 匯出至 cloud_site/data/（meta.json + announcements.json.gz + schools.json.gz）。"""
+    from cloud_export import export_cloud_dataset
+
+    meta = export_cloud_dataset(
+        data_dir=APP_DIR / "data",
+        out_dir=APP_DIR / "cloud_site" / "data",
+        update_note=note,
+        updated_by="local-gui",
+        anns_override=[a.to_dict() for a in RAW_POOL],
+    )
+    return {"ok": True, "meta": meta}
+
+
+@app.post("/api/cloud/publish")
+async def api_cloud_publish(req: CloudPublishRequest) -> Dict[str, Any]:
+    """
+    將目前本機（台灣原生 IP 爬取）的 RAW_POOL 匯出為壓縮資料集，
+    並透過 GitHub Git Data API（Blobs -> Tree -> Commit -> Ref）原子提交至雲端倉庫，
+    30~60 秒內公開網站自動更新並即時通知訪客！
+    """
+    import base64
+    import httpx
+    from cloud_export import export_cloud_dataset
+
+    repo = req.repo.strip().replace("https://github.com/", "").replace("http://github.com/", "").removesuffix(".git").strip("/")
+    token = req.token.strip()
+    branch = req.branch.strip() or "main"
+    prefix = req.prefix.strip().strip("/") or "cloud_site/data"
+    if not repo or "/" not in repo:
+        raise HTTPException(status_code=400, detail="請輸入正確 GitHub 倉庫格式（例：帳號/倉庫名稱）")
+    if not token:
+        raise HTTPException(status_code=400, detail="請提供具備 Contents: Read and write 權限的 GitHub Token")
+
+    note = req.update_note.strip() or f"本機 Web GUI 即時同步（共 {len(RAW_POOL)} 筆公告）"
+    out_dir = APP_DIR / "cloud_site" / "data"
+    meta = export_cloud_dataset(
+        data_dir=APP_DIR / "data",
+        out_dir=out_dir,
+        update_note=note,
+        updated_by="local-gui",
+        anns_override=[a.to_dict() for a in RAW_POOL],
+    )
+
+    anns_b64 = base64.b64encode((out_dir / "announcements.json.gz").read_bytes()).decode("ascii")
+    meta_txt = (out_dir / "meta.json").read_text(encoding="utf-8")
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    base_api = f"https://api.github.com/repos/{repo}"
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        r_ref = await client.get(f"{base_api}/git/ref/heads/{branch}", headers=headers)
+        if r_ref.status_code != 200:
+            raise HTTPException(status_code=400, detail=f"讀取分支失敗 ({r_ref.status_code}): {r_ref.text[:160]}")
+        parent_sha = r_ref.json()["object"]["sha"]
+
+        r_pc = await client.get(f"{base_api}/git/commits/{parent_sha}", headers=headers)
+        if r_pc.status_code != 200:
+            raise HTTPException(status_code=400, detail=f"讀取前次提交失敗 ({r_pc.status_code})")
+        base_tree = r_pc.json()["tree"]["sha"]
+
+        blob_entries = []
+        for rel_path, content, enc in (
+            (f"{prefix}/announcements.json.gz", anns_b64, "base64"),
+            (f"{prefix}/meta.json", meta_txt, "utf-8"),
+        ):
+            rb = await client.post(
+                f"{base_api}/git/blobs",
+                headers=headers,
+                json={"content": content, "encoding": enc},
+            )
+            if rb.status_code not in (200, 201):
+                raise HTTPException(status_code=400, detail=f"上傳 {rel_path} 失敗 ({rb.status_code}): {rb.text[:160]}")
+            blob_entries.append({"path": rel_path, "mode": "100644", "type": "blob", "sha": rb.json()["sha"]})
+
+        rt = await client.post(
+            f"{base_api}/git/trees",
+            headers=headers,
+            json={"base_tree": base_tree, "tree": blob_entries},
+        )
+        if rt.status_code not in (200, 201):
+            raise HTTPException(status_code=400, detail=f"建立 Tree 失敗 ({rt.status_code})")
+
+        rc = await client.post(
+            f"{base_api}/git/commits",
+            headers=headers,
+            json={
+                "message": f"data: {note} ({meta['total_announcements']} notices)",
+                "tree": rt.json()["sha"],
+                "parents": [parent_sha],
+            },
+        )
+        if rc.status_code not in (200, 201):
+            raise HTTPException(status_code=400, detail=f"建立 Commit 失敗 ({rc.status_code})")
+        new_sha = rc.json()["sha"]
+
+        ru = await client.patch(
+            f"{base_api}/git/refs/heads/{branch}",
+            headers=headers,
+            json={"sha": new_sha, "force": False},
+        )
+        if ru.status_code not in (200, 201):
+            raise HTTPException(status_code=400, detail=f"更新分支指標失敗 ({ru.status_code}): {ru.text[:160]}")
+
+    return {"ok": True, "commit_sha": new_sha[:7], "meta": meta}
+
+
+# 本機預覽雲端公開網站與後台（http://127.0.0.1:8765/cloud/ 與 /cloud/admin.html）
+_CLOUD_SITE_DIR = APP_DIR / "cloud_site"
+if _CLOUD_SITE_DIR.exists():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/cloud", StaticFiles(directory=str(_CLOUD_SITE_DIR), html=True), name="cloud_site")
+
+
+@app.on_event("startup")
+async def _on_startup_quiet_windows_loop() -> None:
+    from scraper.http_engine import install_quiet_loop_handler, silence_windows_proactor_errors
+
+    silence_windows_proactor_errors()
+    install_quiet_loop_handler()
+
+
+def main() -> None:
+    import uvicorn
+    from scraper.http_engine import silence_windows_proactor_errors
+
+    silence_windows_proactor_errors()
+
+    parser = argparse.ArgumentParser(description="全台灣教師甄選搜尋器 Web GUI v5.4")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--install-deps", action="store_true")
+    args = parser.parse_args()
+
+    url = f"http://{args.host}:{args.port}"
+    print(f"\n=======================================================")
+    print(f"  全台灣公私立教師甄選搜尋器 Web GUI v5.4 已啟動")
+    print(f"  本機主介面：{url}")
+    print(f"  雲端站預覽：{url}/cloud/ （後台：{url}/cloud/admin.html）")
+    print(f"  已載入全台名單：{len(ALL_SCHOOLS)} 校 ｜ 現有公告池：{len(RAW_POOL)} 筆")
+    print(f"  增量基準庫：{len(TRACKER.known_announcements)} 筆指紋 ｜ {len(TRACKER.sites)} 校端點")
+    print(f"  按 Ctrl+C 可關閉程式")
+    print(f"=======================================================\n")
+
+    if not args.no_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

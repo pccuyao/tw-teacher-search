@@ -1,0 +1,21 @@
+{
+  "crawled_at": "2026-12-25 17:01",
+  "version": "4.6",
+  "total_schools": 3901,
+  "total_announcements": 5072,
+  "active_announcements": 3498,
+  "active_non_kinder": 2107,
+  "result_notices": 890,
+  "kindergarten_notices": 230,
+  "bodies_fetched": 281,
+  "pdfs_fetched": 148,
+  "with_attachments": 273,
+  "schools_with_announcements": 856,
+  "ssl_fallbacks": 52,
+  "dated_announcements": 2237,
+  "covered_cities": 22,
+  "grade_a_count": 2046,
+  "grade_a_pct": 40.3,
+  "dated_pct": 84.4,
+  "body_pct": 39.4
+}

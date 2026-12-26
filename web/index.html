@@ -1,0 +1,1774 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.4</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --primary: #0284c7; --primary-h: #0369a1;
+      --ok: #059669; --warn: #d97706; --err: #dc2626; --arts: #9333ea;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --card: #1e293b; --sub: #162033; --border: #334155;
+        --fg: #f1f5f9; --muted: #94a3b8; --primary: #38bdf8; --primary-h: #0ea5e9;
+        --ok: #34d399; --warn: #fbbf24; --err: #f87171; --arts: #c084fc;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; line-height: 1.5; }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 18px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    h1 { margin: 0; font-size: 1.32rem; }
+    .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 9px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 700; }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    .pdf-card { background: var(--card); border: 1.5px dashed var(--arts); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+    .pdf-card.active-pdf { border-style: solid; box-shadow: 0 0 0 2px rgba(147,51,234,0.12); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    label.ft { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--sub); color: var(--muted); cursor: pointer; user-select: none; }
+    .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .chip-arts { border-color: var(--arts); color: var(--arts); }
+    .chip-arts.on { background: var(--arts); color: #fff; border-color: var(--arts); }
+    input[type="text"], input[type="number"], input[type="date"], select {
+      width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--sub); color: var(--fg); font-size: 13px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .btn { padding: 8px 15px; border-radius: 8px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); font-weight: 700; font-size: 13px; cursor: pointer; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-h); }
+    .btn-arts { background: var(--arts); border-color: var(--arts); color: #fff; }
+    .btn-arts:hover { opacity: 0.92; }
+    .btn-ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+    .btn-danger { background: var(--err); border-color: var(--err); color: #fff; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .progress-box { background: var(--sub); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .bar-bg { height: 10px; background: var(--border); border-radius: 999px; overflow: hidden; margin: 8px 0; }
+    .bar-fill { height: 100%; background: var(--primary); width: 0%; transition: width 0.3s ease; }
+    .bar-fill-arts { height: 100%; background: var(--arts); width: 0%; transition: width 0.3s ease; }
+    .table-wrap { overflow-x: auto; max-height: 62vh; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; color: var(--muted); background: var(--sub); position: sticky; top: 0; }
+    a { color: var(--primary); text-decoration: none; word-break: break-all; }
+    a:hover { text-decoration: underline; }
+    .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); margin: 1px 3px 1px 0; }
+    .tag-type { border-color: var(--primary); color: var(--primary); }
+    .tag-exact { border-color: var(--ok); color: var(--ok); }
+    .tag-body { border-color: var(--primary); color: var(--primary); }
+    .tag-pdf { border-color: var(--arts); color: var(--arts); }
+    .tag-res { border-color: var(--warn); color: var(--warn); }
+    .tag-date { border-color: var(--ok); color: var(--ok); font-family: monospace; font-weight: 700; }
+    .tag-grade-a { border-color: #16a34a; color: #15803d; background: #dcfce7; font-weight: 700; }
+    .tag-grade-b { border-color: #2563eb; color: #1d4ed8; background: #dbeafe; font-weight: 700; }
+    .tag-grade-c { border-color: #d97706; color: #b45309; background: #fef3c7; }
+    .tag-multi { border-color: #7c3aed; color: #6d28d9; background: #ede9fe; font-weight: 700; }
+    .tag-archive { border-color: #64748b; color: #475569; background: #e2e8f0; }
+    @media (prefers-color-scheme: dark) {
+      .tag-grade-a { background: #14532d; color: #86efac; }
+      .tag-grade-b { background: #1e3a8a; color: #93c5fd; }
+      .tag-grade-c { background: #78350f; color: #fde68a; }
+      .tag-multi { background: #4c1d95; color: #ddd6fe; }
+      .tag-archive { background: #334155; color: #cbd5e1; }
+    }
+    .health-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 14px; }
+    .health-item { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
+    .health-num { font-size: 17px; font-weight: 800; color: var(--primary); }
+    .health-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid var(--arts); padding: 5px 8px; margin-top: 5px; border-radius: 4px; }
+    .att-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+    .att-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .att-pill:hover { border-color: var(--arts); color: var(--arts); text-decoration: none; }
+    .portal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 8px; }
+    .portal-box { background: var(--sub); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+    .hidden { display: none; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .warn { color: var(--warn); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.4</h1>
+      <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描（HTTP 304＋頁面指紋略過未變動校網）與定時自動追蹤</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span class="badge" id="trackerTopBadge" style="cursor:pointer;" onclick="switchTab('tracker')" title="點擊切換至增量掃描與定時追蹤">⏱️ 定時追蹤：待命</span>
+      <span class="badge" id="topBadge">載入中...</span>
+    </div>
+  </header>
+
+  <div class="health-bar" id="healthBar">
+    <div class="health-item"><div class="health-num" id="hmCities">-</div><div class="health-lbl">涵蓋縣市／官方平台</div></div>
+    <div class="health-item"><div class="health-num" id="hmSchools">-</div><div class="health-lbl">已覆蓋學校數（名單 3,901 校）</div></div>
+    <div class="health-item"><div class="health-num" id="hmGradeA" style="color:var(--ok);">-</div><div class="health-lbl">高信度 A 級公告比例</div></div>
+    <div class="health-item"><div class="health-num" id="hmDatePct">-</div><div class="health-lbl">真實公告日期完整率</div></div>
+    <div class="health-item"><div class="health-num" id="hmBodyPct">-</div><div class="health-lbl">已驗證詳情內文／附檔</div></div>
+    <div class="health-item"><div class="health-num" id="hmMulti" style="color:var(--arts);">-</div><div class="health-lbl">跨來源雙重驗證公告</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tb-pool" onclick="switchTab('pool')">📋 1. 全面爬取與整組公告總覽</button>
+    <button class="tab-btn" id="tb-filter" onclick="switchTab('filter')">🔍 2. 條件篩選與 PDF 檢索</button>
+    <button class="tab-btn" id="tb-tracker" onclick="switchTab('tracker')">⏱️ 3. 增量掃描與定時自動追蹤 <span id="tbTrackerUnread" class="tag hidden" style="background:var(--err);color:#fff;border-color:var(--err);margin-left:4px;">0</span></button>
+    <button class="tab-btn" id="tb-schools" onclick="switchTab('schools')">🏫 4. 全台 3,901 校官網名單</button>
+  </div>
+
+  <!-- TAB 1: 先全面爬取 & 瀏覽整組未篩選名單 -->
+  <section id="tab-pool">
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div style="font-weight:700;">步驟一：全面爬取設定（可先鎖定「地區／縣市」與「學校級別」，自動解析 RPage AJAX、全誼 NSS 專區與詳情頁附件）</div>
+        <span class="badge" id="crawlScopeCount" style="color:var(--primary);border-color:var(--primary);font-weight:700;">🎯 計算目標校數中...</span>
+      </div>
+
+      <!-- 學校級別複選 -->
+      <div style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <label class="ft" style="margin:0;">🏫 爬取學校級別（可複選，全選＝全級別）：</label>
+          <div class="chips" id="crawlLevelChips">
+            <span class="chip on" data-val="國小">國小</span>
+            <span class="chip on" data-val="國中">國中</span>
+            <span class="chip on" data-val="高中">高中</span>
+            <span class="chip on" data-val="高職">高職</span>
+            <span class="chip on" data-val="特教">特教</span>
+          </div>
+          <span style="font-size:11px;color:var(--muted);">快捷：</span>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlLevelPreset(['國小','國中','高中','高職','特教'])">全級別</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlLevelPreset(['高中','高職'])">僅高中職</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlLevelPreset(['高中','高職','國中'])">中學（高中職＋國中）</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlLevelPreset(['國小'])">僅國小</button>
+        </div>
+      </div>
+
+      <!-- 地區快捷＋22 縣市複選 -->
+      <div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:7px;">
+          <label class="ft" style="margin:0;">🗺️ 爬取地區／縣市（區域一鍵快選，或下方自由複選縣市；都不選＝全台灣）：</label>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('all')">全台灣</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('north')">北部（北北基桃竹宜）</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('central')">中部（苗中彰投雲）</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('south')">南部（嘉南高屏）</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('east')">東部（花東）</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('islands')">離島（澎金馬）</button>
+          <button class="btn" style="padding:3px 9px;font-size:11px;" onclick="setCrawlRegion('clear')">↺ 重設全台灣</button>
+        </div>
+        <div class="chips" id="crawlCityChips"></div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label class="ft" for="crawlScope">爬取模式</label>
+          <select id="crawlScope">
+            <option value="hybrid" selected>全面模式（官方平台 ＋ 直爬所選校網）</option>
+            <option value="portal">快速模式（僅抓相關官方／師培平台＋內文）</option>
+            <option value="schools">純校網模式（依所選地區＋級別直爬校網）</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft" for="crawlMaxSchools">直爬校網上限（0＝掃完所選範圍全校）</label>
+          <input type="number" id="crawlMaxSchools" value="0" min="0" max="4000" />
+        </div>
+        <div>
+          <label class="ft" for="crawlMaxBodies">詳情頁內文與附件上限（0＝不限）</label>
+          <input type="number" id="crawlMaxBodies" value="150" min="0" max="3000" />
+        </div>
+        <div style="display:flex;flex-direction:column;justify-content:center;gap:6px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="crawlBodyChk" checked /> 📄 深入爬取詳情頁內文與附加檔案清單
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="mergePrevChk" checked /> 與既有已爬名單合併去重（不勾＝清空重抓）
+          </label>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" id="startCrawlBtn" onclick="startFullCrawl()">🚀 依所選範圍開始爬取</button>
+        <button class="btn btn-danger hidden" id="stopCrawlBtn" onclick="stopFullCrawl()">⏹ 停止爬取並保留結果</button>
+        <button class="btn btn-ok" onclick="switchTab('filter')">🔍 前往套用條件篩選 ➡</button>
+        <button class="btn" onclick="window.location.href='/api/export/all/csv'">📥 匯出全部原始名單 CSV</button>
+        <span id="crawlHint" style="font-size:12px;color:var(--muted);">選定地區與級別後按下「依所選範圍開始爬取」即啟動；下方亦可直接瀏覽既有公告。</span>
+      </div>
+    </div>
+
+    <div class="progress-box hidden" id="progressBox">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;">
+        <span id="phaseText">準備中...</span>
+        <span id="elapsedText" style="color:var(--muted);">0.0s</span>
+      </div>
+      <div class="bar-bg"><div class="bar-fill" id="progressFill"></div></div>
+      <div id="metricText" style="font-size:12px;color:var(--muted);"></div>
+    </div>
+
+    <div class="card hidden" id="portalCard">
+      <div style="font-weight:700;font-size:13px;">📡 官方彙整平台即時連線狀態</div>
+      <div class="portal-grid" id="portalGrid"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div id="poolMeta" style="font-size:13px;font-weight:700;">載入整組名單中...</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="text" id="poolQuickSearch" placeholder="簡易關鍵字找尋整組名單..." style="width:185px;" oninput="schedulePool(0)" />
+          <select id="poolDateRange" style="width:auto;" onchange="loadPool(0, false)">
+            <option value="">📅 全部日期</option>
+            <option value="3">📅 近 3 天</option>
+            <option value="7">📅 近 7 天</option>
+            <option value="14">📅 近 14 天</option>
+            <option value="30">📅 近 30 天</option>
+            <option value="90">📅 近 90 天</option>
+            <option value="dated">📅 僅限有日期</option>
+          </select>
+          <select id="poolSortBy" style="width:auto;" onchange="loadPool(0, false)">
+            <option value="default">排序：預設順序</option>
+            <option value="confidence">排序：🛡️ 信效度 高 → 低</option>
+            <option value="date_desc">排序：公告日期 新 → 舊</option>
+            <option value="date_asc">排序：公告日期 舊 → 新</option>
+            <option value="city">排序：縣市／校名</option>
+          </select>
+          <select id="poolBatchSize" style="width:auto;" onchange="loadPool(0, false)">
+            <option value="25">每批 25 筆</option>
+            <option value="30" selected>每批 30 筆</option>
+            <option value="50">每批 50 筆</option>
+            <option value="100">每批 100 筆</option>
+          </select>
+          <button class="btn" id="poolPrev" onclick="pagePool(-1)">⬅ 上一頁</button>
+          <span id="poolPage" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn" id="poolNext" onclick="pagePool(1)">下一頁 ➡</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:45px">#</th>
+              <th style="width:110px">縣市／級別</th>
+              <th style="width:165px">學校名稱</th>
+              <th style="width:120px">自動標註</th>
+              <th>公告標題、詳情內文與連結（未套篩選）</th>
+            </tr>
+          </thead>
+          <tbody id="poolBody"></tbody>
+        </table>
+      </div>
+      <div id="poolMoreWrap" class="hidden" style="text-align:center;margin-top:10px;">
+        <button class="btn" id="poolMoreBtn" onclick="loadMorePool()">⬇️ 繼續緩衝載入下一批</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: 後置規則條件篩選 -->
+  <section id="tab-filter" class="hidden">
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:10px;">步驟二：對已爬完的整組公告套用篩選規則（自動防抖緩衝＋快取分批載入，大筆數不卡頓）</div>
+      <div class="grid">
+        <div>
+          <label class="ft">1. 學校級別（可複選）</label>
+          <div class="chips" id="levelChips">
+            <span class="chip on" data-val="國小">國小</span>
+            <span class="chip on" data-val="國中">國中</span>
+            <span class="chip on" data-val="高中">高中</span>
+            <span class="chip on" data-val="高職">高職</span>
+            <span class="chip on" data-val="特教">特教</span>
+          </div>
+        </div>
+        <div>
+          <label class="ft">2. 教職類別（可複選）</label>
+          <div class="chips" id="typeChips">
+            <span class="chip on" data-val="代理">代理教師</span>
+            <span class="chip on" data-val="代課">代課教師</span>
+            <span class="chip on" data-val="兼課">兼課(兼任)</span>
+            <span class="chip on" data-val="獨招">正式(獨招)</span>
+          </div>
+        </div>
+        <div>
+          <label class="ft" for="semesterInput">3. 學期別（例：115-2、115-1、115）</label>
+          <input type="text" id="semesterInput" value="115-2" placeholder="輸入 115-2 或留空不限" oninput="scheduleFilter(0)" />
+          <div style="font-size:11px;color:var(--muted);margin-top:4px;">判定原則：公告／考試日 4~9 月＝上學期（含全學年至 7/31），12~3 月＝下學期</div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:4px;cursor:pointer;">
+            <input type="checkbox" id="strictSem" onchange="scheduleFilter(0, true)" /> 嚴格篩選（僅保留明確標註或符合公告／考試月份者）
+          </label>
+        </div>
+        <div>
+          <label class="ft" for="citySelect">4. 縣市與公私立</label>
+          <select id="citySelect" onchange="scheduleFilter(0, true)"><option value="">全台灣（不限縣市）</option></select>
+          <select id="ownershipSelect" style="margin-top:6px;" onchange="scheduleFilter(0, true)">
+            <option value="全部">公私立全部</option>
+            <option value="公立">僅公立</option>
+            <option value="私立">僅私立</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <label class="ft" for="subjectInput">5. 科別設定（跨「標題＋已爬內文」比對並自動展開同義詞）</label>
+        <input type="text" id="subjectInput" placeholder="留空不限科別；或點選下方藝能科／一般學科標籤..." oninput="scheduleFilter(0)" />
+        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          <span style="font-size:12px;font-weight:700;color:var(--arts);">🎨 藝能科：</span>
+          <span class="chip chip-arts" onclick="toggleSubj(this,'表藝')">表藝（表演藝術）</span>
+          <span class="chip chip-arts" onclick="toggleSubj(this,'視藝')">視藝（視覺藝術／美術）</span>
+          <span class="chip chip-arts" onclick="toggleSubj(this,'音樂')">音樂</span>
+          <span class="chip chip-arts" onclick="toggleSubj(this,'藝能科')">藝能科（全部）</span>
+          <span style="font-size:12px;font-weight:700;color:var(--muted);margin-left:6px;">📚 常見學科：</span>
+          <span class="chip" onclick="toggleSubj(this,'國文')">國文</span>
+          <span class="chip" onclick="toggleSubj(this,'英文')">英文</span>
+          <span class="chip" onclick="toggleSubj(this,'數學')">數學</span>
+          <span class="chip" onclick="toggleSubj(this,'理化')">理化</span>
+          <span class="chip" onclick="toggleSubj(this,'物理')">物理</span>
+          <span class="chip" onclick="toggleSubj(this,'資訊')">資訊</span>
+          <span class="chip" onclick="toggleSubj(this,'特教')">特教</span>
+          <span class="chip" onclick="toggleSubj(this,'輔導')">輔導</span>
+          <span class="chip" onclick="toggleSubj(this,'體育')">體育</span>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <label class="ft">6. 📅 公告日期篩選與結果排列</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <div class="chips" id="dateQuickChips">
+            <span class="chip on" data-days="" onclick="applyDatePreset(this,'')">不限日期</span>
+            <span class="chip" data-days="3" onclick="applyDatePreset(this,'3')">近 3 天</span>
+            <span class="chip" data-days="7" onclick="applyDatePreset(this,'7')">近 7 天</span>
+            <span class="chip" data-days="14" onclick="applyDatePreset(this,'14')">近 14 天</span>
+            <span class="chip" data-days="30" onclick="applyDatePreset(this,'30')">近 30 天</span>
+            <span class="chip" data-days="90" onclick="applyDatePreset(this,'90')">近 90 天</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--muted);">自訂區間：</span>
+            <input type="date" id="dateFrom" style="width:148px;" onchange="onCustomDateChange()" />
+            <span style="font-size:12px;color:var(--muted);">～</span>
+            <input type="date" id="dateTo" style="width:148px;" onchange="onCustomDateChange()" />
+          </div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="onlyWithDate" onchange="scheduleFilter(0, true)" /> 僅限有標註日期
+          </label>
+          <select id="fltSortBy" style="width:auto;" onchange="onSortChange()">
+            <option value="score">排序：關聯度最高（同分依信效度＋新→舊）</option>
+            <option value="confidence">排序：🛡️ 資料信效度 高 → 低</option>
+            <option value="date_desc">排序：📅 公告日期 最新 → 最舊</option>
+            <option value="date_asc">排序：📅 公告日期 最舊 → 最新</option>
+            <option value="city">排序：🏫 縣市／校名</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="actions" style="justify-content:space-between;">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+          <input type="text" id="kwInput" placeholder="額外關鍵字..." style="width:165px;" oninput="scheduleFilter(0)" />
+          <select id="minConfidence" style="width:auto;" onchange="scheduleFilter(0, true)">
+            <option value="">信效度：不限（A+B+C）</option>
+            <option value="B">信效度：中高以上（A+B 級）</option>
+            <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="excludeArchive" checked onchange="scheduleFilter(0, true)" /> 排除過期歷史公告（2024 以前）
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="includeResults" onchange="scheduleFilter(0, true)" /> 包含放榜／錄取名單
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="excludeKinder" checked onchange="scheduleFilter(0, true)" /> 排除純附設幼兒園公告
+          </label>
+          <button class="btn" onclick="resetFilterUI()">↺ 重設篩選</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button class="btn btn-primary" onclick="window.location.href='/api/export/filtered/csv'">📥 匯出篩選結果 CSV</button>
+          <button class="btn" onclick="window.location.href='/api/export/filtered/json'">📥 匯出 JSON</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 步驟三（手動啟用）：針對目前篩選結果啟動 PDF 簡章內文檢索 -->
+    <div class="pdf-card" id="pdfSearchCard">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+        <div>
+          <strong style="color:var(--arts);">📑 步驟三（選用・手動啟用）：PDF 簡章內文檢索</strong>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+            預設一般篩選僅比對公告標題與網頁內文；完成上方條件篩選縮小範圍後，可手動啟動針對篩選候選清單的 PDF 簡章全文檢索（自動補抓並解析附檔 PDF，找出只寫在簡章內的科別如美術／視覺藝術／音樂）。
+          </div>
+        </div>
+        <span class="badge" id="pdfModeBadge" style="border-color:var(--arts);color:var(--arts);">未啟用（待手動啟動）</span>
+      </div>
+      <div class="grid" style="margin-top:10px;">
+        <div>
+          <label class="ft" for="pdfQueryInput">PDF 內文檢索關鍵字／科別（留空則沿用上方科別與關鍵字）</label>
+          <input type="text" id="pdfQueryInput" placeholder="例：視藝、美術、音樂、表藝、懸缺、育嬰..." />
+          <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
+            <span style="font-size:11px;color:var(--muted);">快捷填入：</span>
+            <span class="chip chip-arts" style="padding:2px 8px;font-size:11px;" onclick="setPdfChip('表藝')">表藝</span>
+            <span class="chip chip-arts" style="padding:2px 8px;font-size:11px;" onclick="setPdfChip('視藝')">視藝</span>
+            <span class="chip chip-arts" style="padding:2px 8px;font-size:11px;" onclick="setPdfChip('音樂')">音樂</span>
+            <span class="chip" style="padding:2px 8px;font-size:11px;" onclick="setPdfChip('')">清除</span>
+          </div>
+        </div>
+        <div>
+          <label class="ft" for="pdfMaxFetch">單次最多補抓解析 PDF 篇數</label>
+          <select id="pdfMaxFetch">
+            <option value="40">最多補抓 40 則（快速）</option>
+            <option value="80" selected>最多補抓 80 則（推薦）</option>
+            <option value="150">最多補抓 150 則（深度）</option>
+            <option value="0">不限（解析全部候選 PDF）</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:6px;cursor:pointer;">
+            <input type="checkbox" id="pdfFetchMissing" checked /> 即時上網補抓尚未解析的附檔 PDF
+          </label>
+        </div>
+        <div style="display:flex;flex-direction:column;justify-content:center;gap:8px;">
+          <button class="btn btn-arts" id="startPdfBtn" onclick="startPdfSearch()">📑 手動啟動 PDF 內文檢索（針對目前篩選結果）</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-danger hidden" id="stopPdfBtn" onclick="stopPdfSearch()">⏹ 停止解析</button>
+            <button class="btn hidden" id="clearPdfBtn" onclick="clearPdfSearch()">✖ 結束 PDF 檢索（還原一般篩選）</button>
+          </div>
+        </div>
+      </div>
+      <div id="pdfProgressBox" class="progress-box hidden" style="margin-top:10px;margin-bottom:0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+          <strong id="pdfPhaseText">準備啟動 PDF 內文檢索...</strong>
+          <span id="pdfElapsedText" style="color:var(--muted);">0.0s</span>
+        </div>
+        <div class="bar-bg"><div class="bar-fill-arts" id="pdfProgressFill"></div></div>
+        <div id="pdfMetricText" style="font-size:12px;color:var(--muted);"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div id="filterMeta" style="font-size:13px;font-weight:700;">載入中...</div>
+          <span id="filterBusy" class="badge hidden" style="color:var(--primary);border-color:var(--primary);">⏳ 緩衝載入中...</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="fltBatchSize" style="width:auto;" onchange="runFilter(0, false)">
+            <option value="25">每批 25 筆</option>
+            <option value="30" selected>每批 30 筆</option>
+            <option value="50">每批 50 筆</option>
+            <option value="100">每批 100 筆</option>
+          </select>
+          <button class="btn" id="fltPrev" onclick="pageFilter(-1)">⬅ 上一頁</button>
+          <span id="fltPage" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn" id="fltNext" onclick="pageFilter(1)">下一頁 ➡</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:45px">#</th>
+              <th style="width:110px">縣市／級別</th>
+              <th style="width:165px">學校名稱</th>
+              <th style="width:120px">類別／學期</th>
+              <th>公告標題、內文命中摘錄與連結</th>
+              <th style="width:52px">分數</th>
+            </tr>
+          </thead>
+          <tbody id="filterBody"></tbody>
+        </table>
+      </div>
+      <div id="fltMoreWrap" class="hidden" style="text-align:center;margin-top:10px;">
+        <button class="btn btn-primary" id="fltMoreBtn" onclick="loadMoreFilter()">⬇️ 繼續載入下一批結果</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: 增量掃描與定時自動追蹤 (v5.2) -->
+  <section id="tab-tracker" class="hidden">
+    <div class="health-bar" style="margin-bottom:12px;">
+      <div class="health-item"><div class="health-num" id="tkKnownAnns">-</div><div class="health-lbl">基準指紋庫（已記錄公告／校網端點）</div></div>
+      <div class="health-item"><div class="health-num" id="tkSkipRate" style="color:var(--ok);">-</div><div class="health-lbl">上次增量略過效率（304＋指紋未變）</div></div>
+      <div class="health-item"><div class="health-num" id="tkUnreadNum" style="color:var(--arts);">-</div><div class="health-lbl">未讀新變動公告（新增／更新）</div></div>
+      <div class="health-item"><div class="health-num" id="tkNextRun">-</div><div class="health-lbl">定時自動追蹤狀態／下次掃描</div></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div style="font-weight:700;">⏱️ 增量變動掃描與定時自動追蹤設定（記憶各校網址＋HTTP 304＋頁面指紋，僅針對新變動公告擷取內文）</div>
+        <span class="badge" id="tkStatePill">待命中</span>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label class="ft">1. 追蹤掃描範圍</label>
+          <select id="tkScope">
+            <option value="hybrid" selected>混合追蹤（20 大官方平台＋所選校網增量）</option>
+            <option value="portal">極速模式（僅追蹤 20 大官方平台，數秒完成）</option>
+            <option value="schools">僅追蹤所選學校官網（逐校 304＋指紋比對）</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft">2. 自動追蹤間隔</label>
+          <select id="tkInterval">
+            <option value="15">每 15 分鐘自動檢查一次</option>
+            <option value="30" selected>每 30 分鐘自動檢查一次（推薦）</option>
+            <option value="60">每 60 分鐘自動檢查一次</option>
+            <option value="120">每 2 小時自動檢查一次</option>
+            <option value="360">每 6 小時自動檢查一次</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft">3. 追蹤校網數量上限（0＝全掃所選範圍）</label>
+          <input type="number" id="tkMaxSchools" value="120" min="0" max="3901" />
+        </div>
+        <div>
+          <label class="ft">4. 追蹤範圍鎖定縣市（留空＝全台灣）</label>
+          <select id="tkScanCity"><option value="">全台灣（不限）</option></select>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);">
+        <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:6px;">🔔 新公告提醒過濾條件（選填；留空代表所有新變動都會標記提醒）</div>
+        <div class="grid">
+          <div>
+            <label class="ft">提醒級別（可留空不限）</label>
+            <div class="chips" id="tkWfLevels">
+              <span class="chip" data-val="國小">國小</span>
+              <span class="chip" data-val="國中">國中</span>
+              <span class="chip" data-val="高中">高中</span>
+              <span class="chip" data-val="高職">高職</span>
+              <span class="chip" data-val="特教">特教</span>
+            </div>
+          </div>
+          <div>
+            <label class="ft">提醒教職類別（可留空不限）</label>
+            <div class="chips" id="tkWfTypes">
+              <span class="chip" data-val="代理">代理</span>
+              <span class="chip" data-val="代課">代課</span>
+              <span class="chip" data-val="兼課">兼課</span>
+              <span class="chip" data-val="獨招">獨招</span>
+            </div>
+          </div>
+          <div>
+            <label class="ft">提醒科別（空白分隔，如：表藝 視藝 音樂 輔導）</label>
+            <input type="text" id="tkWfSubjects" placeholder="留空＝全部科別皆提醒" />
+          </div>
+          <div>
+            <label class="ft">提醒學期（如：115-2，留空＝不限）</label>
+            <input type="text" id="tkWfSemester" placeholder="例如 115-2" />
+          </div>
+        </div>
+        <div class="grid" style="margin-top:8px;">
+          <div>
+            <label class="ft">選填：Webhook 自動推播網址（Discord / Slack / 自訂）</label>
+            <input type="text" id="tkWebhook" placeholder="https://discord.com/api/webhooks/..." />
+          </div>
+          <div style="display:flex;flex-direction:column;justify-content:center;gap:5px;">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="tkDesktopNotify" onchange="requestNotifyPerm(this)" /> 🔔 啟用瀏覽器桌面彈出通知（偵測到符合條件新缺額立即跳提醒）
+            </label>
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="tkCrawlBodyNew" checked /> 📄 僅對「真正新增／更新」的變動公告自動補爬詳情內文
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" id="tkRunOnceBtn" onclick="trackerRunOnce()">⚡ 立即執行一次增量掃描（只查新變動）</button>
+        <button class="btn" id="tkStartBtn" style="background:var(--ok);color:#fff;border-color:var(--ok);" onclick="trackerStart()">▶️ 啟動定時自動追蹤</button>
+        <button class="btn btn-danger hidden" id="tkStopBtn" onclick="trackerStop()">⏹ 停止定時追蹤</button>
+        <button class="btn" onclick="trackerMarkSeen()">✅ 全部標記已讀</button>
+        <button class="btn" onclick="trackerClearHistory()">🗑️ 清空歷史動態（保留基準指紋）</button>
+      </div>
+
+      <div id="tkProgressWrap" style="margin-top:10px;">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);">
+          <span id="tkPhaseText">待命中</span>
+          <span id="tkSiteCounters"></span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="tkProgressFill" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="tkSubEventsBtn" onclick="switchTrackerSub('events')">🆕 新變動公告動態</button>
+          <button class="btn" id="tkSubRunsBtn" onclick="switchTrackerSub('runs')">📊 歷次掃描效率紀錄</button>
+          <button class="btn" id="tkSubSitesBtn" onclick="switchTrackerSub('sites')">🏫 已記憶校網指紋端點</button>
+        </div>
+        <div id="tkEventFilterControls" style="display:flex;gap:10px;align-items:center;font-size:12px;">
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="tkOnlyMatched" onchange="loadTrackerHistory()" /> 僅看符合追蹤條件</label>
+          <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="tkOnlyUnread" onchange="loadTrackerHistory()" /> 僅看未讀</label>
+        </div>
+      </div>
+
+      <div id="tkViewEvents" class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:92px">變動／時間</th>
+              <th style="width:110px">縣市／級別</th>
+              <th style="width:155px">學校名稱</th>
+              <th style="width:110px">類別／學期</th>
+              <th>新變動公告標題（更新者顯示原標題對照）、摘錄與連結</th>
+            </tr>
+          </thead>
+          <tbody id="tkEventsBody"></tbody>
+        </table>
+      </div>
+
+      <div id="tkViewRuns" class="table-wrap hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>完成時間</th>
+              <th>觸發方式</th>
+              <th>耗時</th>
+              <th>檢查校數</th>
+              <th>304 略過</th>
+              <th>指紋未變略過</th>
+              <th>失效冷卻略過</th>
+              <th>有變動校數</th>
+              <th>🆕 新增</th>
+              <th>✏️ 更新</th>
+              <th>🔔 符合提醒</th>
+            </tr>
+          </thead>
+          <tbody id="tkRunsBody"></tbody>
+        </table>
+      </div>
+
+      <div id="tkViewSites" class="table-wrap hidden">
+        <table>
+          <thead>
+            <tr>
+              <th>縣市／學校</th>
+              <th>CMS 類型</th>
+              <th>記憶端點網址 (final_url)</th>
+              <th>條件請求</th>
+              <th>上次狀態</th>
+              <th>上次檢查</th>
+              <th>上次有更新</th>
+            </tr>
+          </thead>
+          <tbody id="tkSitesBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="border-color:var(--primary);">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <strong>☁️ 雲端公開網站一鍵同步發布（將本機台灣 IP 完整資料同步給線上訪客）</strong>
+        <div style="display:flex;gap:8px;">
+          <a class="btn" href="/cloud/" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px;">🌐 預覽雲端公開站</a>
+          <a class="btn" href="/cloud/admin.html" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px;">🔐 預覽雲端後台</a>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+        在本機爬完最新職缺後，點擊下方按鈕即可自動壓縮為 ~640 KB 並發布到您的 GitHub Pages / Cloudflare Pages 公開網站；線上訪客 60 秒內會自動看到「🆕 後台已更新最新資料」提示。
+      </div>
+      <div class="grid">
+        <div>
+          <label class="ft">GitHub 倉庫（帳號/倉庫名稱）</label>
+          <input type="text" id="clRepo" placeholder="例：myname/tw-teacher-search" />
+        </div>
+        <div>
+          <label class="ft">分支名稱</label>
+          <input type="text" id="clBranch" value="main" />
+        </div>
+        <div>
+          <label class="ft">GitHub Token（僅存於本機瀏覽器）</label>
+          <input type="password" id="clToken" placeholder="github_pat_... 或 ghp_..." />
+        </div>
+        <div>
+          <label class="ft">本次更新說明</label>
+          <input type="text" id="clNote" placeholder="例：台灣本機 IP 同步最新 115-2 全台缺額" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" id="clPublishBtn" onclick="cloudPublishNow()">☁️ 一鍵發布至雲端公開網站</button>
+        <button class="btn" onclick="cloudExportLocal()">📦 僅匯出本機 cloud_site/data</button>
+        <span id="clStatusMsg" style="font-size:12px;color:var(--muted);"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: 全台 3,901 校總清單 -->
+  <section id="tab-schools" class="hidden">
+    <div class="card">
+      <div class="grid">
+        <div><label class="ft">縣市篩選</label><select id="dirCity" onchange="loadDirectory(0)"><option value="">全台灣</option></select></div>
+        <div>
+          <label class="ft">學校級別</label>
+          <select id="dirLevel" onchange="loadDirectory(0)">
+            <option value="">全部級別</option>
+            <option value="高中">高中</option><option value="高職">高職</option>
+            <option value="國中">國中</option><option value="國小">國小</option><option value="特教">特教學校</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft">公私立</label>
+          <select id="dirOwn" onchange="loadDirectory(0)">
+            <option value="全部">全部</option><option value="公立">公立</option><option value="私立">私立</option>
+          </select>
+        </div>
+        <div><label class="ft">校名或代碼搜尋</label><input type="text" id="dirQuery" placeholder="輸入關鍵字..." oninput="loadDirectory(0)" /></div>
+      </div>
+      <div class="actions" style="justify-content:space-between;">
+        <span id="dirSummary" style="font-size:13px;font-weight:700;"></span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a class="btn btn-primary" href="/api/download/list.txt" style="text-decoration:none;color:#fff;">⬇ 下載最新版 list.txt</a>
+          <button class="btn" id="prevPageBtn" onclick="changeDirPage(-1)">⬅ 上一頁</button>
+          <span id="dirPageInfo" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn" id="nextPageBtn" onclick="changeDirPage(1)">下一頁 ➡</button>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:80px">代碼</th><th style="width:85px">縣市</th>
+              <th style="width:110px">級別</th><th style="width:65px">公私立</th>
+              <th style="width:205px">學校名稱</th><th>官方網站網址</th>
+            </tr>
+          </thead>
+          <tbody id="dirBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+let poolOffset = 0, poolLoadedEnd = 0, poolTotal = 0;
+let fltOffset = 0, fltLoadedEnd = 0, fltTotal = 0;
+let dirOffset = 0, dirTotal = 0;
+let currentJobId = null;
+let lastPollPoolCount = -1;
+let fltTimer = null, poolTimer = null;
+let fltAbort = null, poolAbort = null;
+
+function getPoolLimit() { return parseInt(document.getElementById('poolBatchSize').value || '30', 10); }
+function getFltLimit() { return parseInt(document.getElementById('fltBatchSize').value || '30', 10); }
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function getChipValues(id) {
+  return Array.from(document.querySelectorAll(`#${id} .chip.on`)).map(el => el.dataset.val);
+}
+
+document.querySelectorAll('#levelChips .chip, #typeChips .chip').forEach(el => {
+  el.addEventListener('click', () => {
+    el.classList.toggle('on');
+    scheduleFilter(0, true);
+  });
+});
+
+function toggleSubj(el, subj) {
+  el.classList.toggle('on');
+  const inp = document.getElementById('subjectInput');
+  const parts = inp.value.trim().split(/[\s,，、]+/).filter(Boolean);
+  const idx = parts.indexOf(subj);
+  if (el.classList.contains('on') && idx === -1) parts.push(subj);
+  else if (!el.classList.contains('on') && idx !== -1) parts.splice(idx, 1);
+  inp.value = parts.join(' ');
+  scheduleFilter(0, true);
+}
+
+function schedulePool(offset) {
+  clearTimeout(poolTimer);
+  poolTimer = setTimeout(() => loadPool(offset, false), 220);
+}
+
+function scheduleFilter(offset, immediate = false) {
+  clearTimeout(fltTimer);
+  document.getElementById('filterBusy').classList.remove('hidden');
+  if (immediate) {
+    fltTimer = setTimeout(() => runFilter(offset, false), 60);
+  } else {
+    fltTimer = setTimeout(() => runFilter(offset, false), 260);
+  }
+}
+
+function switchTab(name) {
+  ['pool', 'filter', 'tracker', 'schools'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+    document.getElementById('tb-' + t).classList.toggle('active', t === name);
+  });
+  if (name === 'pool') loadPool(poolOffset, false);
+  if (name === 'filter') runFilter(0, false);
+  if (name === 'tracker') {
+    pollTrackerStatus();
+    loadTrackerHistory();
+  }
+  if (name === 'schools' && !window._dirLoaded) {
+    window._dirLoaded = true;
+    loadDirectory(0);
+  }
+}
+
+const TW_REGIONS = {
+  north: ['基隆市', '臺北市', '新北市', '桃園市', '新竹市', '新竹縣', '宜蘭縣'],
+  central: ['苗栗縣', '臺中市', '彰化縣', '南投縣', '雲林縣'],
+  south: ['嘉義市', '嘉義縣', '臺南市', '高雄市', '屏東縣'],
+  east: ['花蓮縣', '臺東縣'],
+  islands: ['澎湖縣', '金門縣', '連江縣'],
+};
+
+document.querySelectorAll('#crawlLevelChips .chip').forEach(el => {
+  el.addEventListener('click', () => {
+    el.classList.toggle('on');
+    refreshCrawlScopeCount();
+  });
+});
+
+function setCrawlLevelPreset(levelsArr) {
+  const set = new Set(levelsArr);
+  document.querySelectorAll('#crawlLevelChips .chip').forEach(el => {
+    el.classList.toggle('on', set.has(el.dataset.val));
+  });
+  refreshCrawlScopeCount();
+}
+
+function setCrawlRegion(regionKey) {
+  const chips = document.querySelectorAll('#crawlCityChips .chip');
+  if (regionKey === 'all' || regionKey === 'clear') {
+    chips.forEach(c => c.classList.remove('on'));
+  } else {
+    const target = new Set(TW_REGIONS[regionKey] || []);
+    chips.forEach(c => c.classList.toggle('on', target.has(c.dataset.val)));
+  }
+  refreshCrawlScopeCount();
+}
+
+async function refreshCrawlScopeCount() {
+  const cities = getChipValues('crawlCityChips');
+  const levels = getChipValues('crawlLevelChips');
+  const params = new URLSearchParams({
+    cities: cities.join(','),
+    levels: levels.join(','),
+  });
+  try {
+    const d = await (await fetch('/api/crawl/count?' + params.toString())).json();
+    const cLbl = cities.length ? (cities.slice(0, 3).join('・') + (cities.length > 3 ? `等${cities.length}縣市` : '')) : '全台灣';
+    const lLbl = (levels.length === 0 || levels.length === 5) ? '全級別' : levels.join('/');
+    document.getElementById('crawlScopeCount').textContent =
+      `🎯 目標範圍：${cLbl}｜${lLbl}（共 ${d.count.toLocaleString()} / ${d.total.toLocaleString()} 校）`;
+  } catch (e) {}
+}
+
+async function initStats() {
+  const data = await (await fetch('/api/stats')).json();
+  const tot = data.pool_total || 0;
+  const pct = (n) => tot ? Math.round((n || 0) * 100 / tot) + '%' : '0%';
+  const gA = (data.grade_counts && data.grade_counts.A) || 0;
+  const gB = (data.grade_counts && data.grade_counts.B) || 0;
+  document.getElementById('topBadge').textContent =
+    `名單 ${data.total_schools.toLocaleString()} 校 ｜ 公告池 ${tot.toLocaleString()} 筆（涵蓋 ${data.covered_schools || 0} 校・A級 ${gA} 筆）`;
+  document.getElementById('hmCities').textContent = `${data.covered_cities || 0} / 22 縣市（${data.portals_supported || 20} 平台）`;
+  document.getElementById('hmSchools').textContent = `${(data.covered_schools || 0).toLocaleString()} 校`;
+  document.getElementById('hmGradeA').textContent = `${pct(gA)}（A:${gA} / B:${gB}）`;
+  document.getElementById('hmDatePct').textContent = `${pct(data.pool_dated)}（${(data.pool_dated || 0).toLocaleString()} 筆）`;
+  document.getElementById('hmBodyPct').textContent = `${pct(data.pool_bodies)}（內文 ${data.pool_bodies || 0} / 附檔 ${data.pool_attachments || 0}）`;
+  document.getElementById('hmMulti').textContent = `${(data.multi_source_count || 0).toLocaleString()} 筆雙重驗證`;
+  const cityOpts = data.cities.map(c => `<option value="${esc(c)}">${esc(c)} (${data.by_city[c].total}校)</option>`).join('');
+  document.getElementById('citySelect').innerHTML = '<option value="">全台灣（不限縣市）</option>' + cityOpts;
+  document.getElementById('dirCity').innerHTML = '<option value="">全台灣</option>' + cityOpts;
+  const tkCitySel = document.getElementById('tkScanCity');
+  const prevTkCity = tkCitySel.value;
+  tkCitySel.innerHTML = '<option value="">全台灣（不限）</option>' + cityOpts;
+  if (prevTkCity) tkCitySel.value = prevTkCity;
+
+  // 渲染 Tab 1 縣市複選標籤（依北→中→南→東→離島直覺排序）
+  const orderedCities = [
+    ...TW_REGIONS.north, ...TW_REGIONS.central, ...TW_REGIONS.south, ...TW_REGIONS.east, ...TW_REGIONS.islands,
+    ...data.cities.filter(c => !Object.values(TW_REGIONS).flat().includes(c)),
+  ].filter(c => data.by_city[c]);
+  const prevSel = new Set(getChipValues('crawlCityChips'));
+  const cityBox = document.getElementById('crawlCityChips');
+  cityBox.innerHTML = orderedCities.map(c =>
+    `<span class="chip ${prevSel.has(c) ? 'on' : ''}" data-val="${esc(c)}">${esc(c)} <small style="opacity:0.75">(${data.by_city[c].total})</small></span>`
+  ).join('');
+  cityBox.querySelectorAll('.chip').forEach(el => {
+    el.addEventListener('click', () => {
+      el.classList.toggle('on');
+      refreshCrawlScopeCount();
+    });
+  });
+
+  refreshCrawlScopeCount();
+  loadPool(0, false);
+  pollTrackerStatus();
+}
+
+// ---------- TAB 1: 全面爬取 & 未篩選整組名單 ----------
+async function startFullCrawl() {
+  const startBtn = document.getElementById('startCrawlBtn');
+  const stopBtn = document.getElementById('stopCrawlBtn');
+  startBtn.disabled = true;
+  stopBtn.classList.remove('hidden');
+  document.getElementById('progressBox').classList.remove('hidden');
+  lastPollPoolCount = -1;
+
+  const selCities = getChipValues('crawlCityChips');
+  const selLevels = getChipValues('crawlLevelChips');
+  const payload = {
+    scope: document.getElementById('crawlScope').value,
+    crawl_cities: selCities,
+    crawl_levels: selLevels,
+    crawl_body: document.getElementById('crawlBodyChk').checked,
+    max_schools: parseInt(document.getElementById('crawlMaxSchools').value || '0', 10),
+    max_body_fetches: parseInt(document.getElementById('crawlMaxBodies').value || '150', 10),
+    clear_previous: !document.getElementById('mergePrevChk').checked,
+  };
+  const res = await fetch('/api/crawl/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  currentJobId = data.job_id;
+  pollCrawl();
+}
+
+async function stopFullCrawl() {
+  if (!currentJobId) return;
+  document.getElementById('stopCrawlBtn').disabled = true;
+  await fetch(`/api/crawl/stop/${currentJobId}`, {method: 'POST'});
+}
+
+async function pollCrawl() {
+  if (!currentJobId) return;
+  const d = await (await fetch(`/api/crawl/status/${currentJobId}`)).json();
+  document.getElementById('phaseText').textContent = d.phase;
+  document.getElementById('elapsedText').textContent = `${d.elapsed_sec}s`;
+  let pct = 10;
+  if (d.status !== 'running') pct = 100;
+  else if (d.bodies_total > 0) pct = 65 + Math.round((d.bodies_done / d.bodies_total) * 35);
+  else if (d.schools_total > 0) pct = 15 + Math.round((d.schools_done / d.schools_total) * 50);
+  document.getElementById('progressFill').style.width = `${Math.min(100, pct)}%`;
+  document.getElementById('metricText').textContent =
+    `已爬校網：${d.schools_done}/${d.schools_total} 校 ｜ 整組公告池：${d.pool_count} 筆 ｜ 已爬內文：${d.bodies_done}/${d.bodies_total} 篇（成功 ${d.bodies_ok} 篇）`;
+
+  if (d.portals && d.portals.length) {
+    document.getElementById('portalCard').classList.remove('hidden');
+    document.getElementById('portalGrid').innerHTML = d.portals.map(p => {
+      const cls = p.status === 'OK' ? 'ok' : (p.status === 'GEO_OR_TIMEOUT' ? 'warn' : 'err');
+      return `<div class="portal-box"><div><strong>${esc(p.name)}</strong> (${esc(p.city)})</div><div class="${cls}">${esc(p.status)} · ${p.count} 筆</div>${p.note ? `<div style="color:var(--muted)">${esc(p.note)}</div>` : ''}</div>`;
+    }).join('');
+  }
+
+  // 僅在筆數有更新時才重繪列表，避免每 1 秒重複重繪造成瀏覽器卡頓
+  if (d.pool_count !== lastPollPoolCount) {
+    lastPollPoolCount = d.pool_count;
+    loadPool(0, false);
+  }
+
+  if (d.status === 'running') {
+    setTimeout(pollCrawl, 1500);
+  } else {
+    document.getElementById('startCrawlBtn').disabled = false;
+    document.getElementById('stopCrawlBtn').classList.add('hidden');
+    document.getElementById('stopCrawlBtn').disabled = false;
+    document.getElementById('crawlHint').textContent = d.phase;
+    initStats();
+  }
+}
+
+function renderLinksBlock(a) {
+  const atts = Array.isArray(a.attachment_urls) ? a.attachment_urls.filter(x => x && x.url) : [];
+  let pageLine = '';
+  if (a.is_file_only_url) {
+    // 若原始網址本身就是純檔案連結，改把學校官網列為公告來源頁，並將檔案連結歸入附加檔案
+    const fallbackPage = a.school_url || a.url;
+    pageLine = fallbackPage
+      ? `<div style="margin-top:4px;font-size:12px;"><a href="${esc(fallbackPage)}" target="_blank" rel="noopener">📄 公告來源頁：${esc(fallbackPage)}</a></div>`
+      : '';
+    if (a.url && !atts.some(x => x.url === a.url)) {
+      atts.unshift({ name: (a.title || '簡章附檔').slice(0, 80), url: a.url });
+    }
+  } else if (a.url) {
+    pageLine = `<div style="margin-top:4px;font-size:12px;"><a href="${esc(a.url)}" target="_blank" rel="noopener">📄 公告內文網址：${esc(a.url)}</a></div>`;
+  }
+  const attHtml = atts.length
+    ? `<div class="att-list"><span style="font-size:11px;color:var(--muted);align-self:center;">📎 附加檔案：</span>${atts.map(x => `<a class="att-pill" href="${esc(x.url)}" target="_blank" rel="noopener" title="${esc(x.name)}">📎 ${esc(x.name || '下載附檔')} ↗</a>`).join('')}</div>`
+    : '';
+  const schoolLine = a.school_url
+    ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">🏫 學校官網：<a href="${esc(a.school_url)}" target="_blank" rel="noopener">${esc(a.school_url)}</a></div>`
+    : '';
+  return pageLine + attHtml + schoolLine;
+}
+
+function fmtDateIso(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function daysAgoIso(days) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() - days);
+  return fmtDateIso(dt);
+}
+
+function applyDatePreset(el, daysStr) {
+  document.querySelectorAll('#dateQuickChips .chip').forEach(c => c.classList.remove('on'));
+  el.classList.add('on');
+  if (!daysStr) {
+    document.getElementById('dateFrom').value = '';
+    document.getElementById('dateTo').value = '';
+  } else {
+    document.getElementById('dateFrom').value = daysAgoIso(parseInt(daysStr, 10));
+    document.getElementById('dateTo').value = fmtDateIso(new Date());
+  }
+  scheduleFilter(0, true);
+}
+
+function onCustomDateChange() {
+  document.querySelectorAll('#dateQuickChips .chip').forEach(c => c.classList.remove('on'));
+  if (!document.getElementById('dateFrom').value && !document.getElementById('dateTo').value) {
+    const allChip = document.querySelector('#dateQuickChips .chip[data-days=""]');
+    if (allChip) allChip.classList.add('on');
+  }
+  scheduleFilter(0, true);
+}
+
+function onSortChange() {
+  if (pdfModeActive) {
+    startPdfSearch();
+  } else {
+    runFilter(0, false);
+  }
+}
+
+function renderTrustBadges(a) {
+  const g = (a.confidence_grade || '').toUpperCase();
+  const sc = a.confidence_score || 0;
+  const srcs = a.verified_sources || [];
+  const tip = `信效度 ${sc}/100 分${srcs.length ? '｜驗證來源：' + srcs.join('、') : ''}`;
+  let out = '';
+  if (g === 'A') out += `<span class="tag tag-grade-a" title="${esc(tip)}">🛡️ A級 ${sc}分</span>`;
+  else if (g === 'B') out += `<span class="tag tag-grade-b" title="${esc(tip)}">✓ B級 ${sc}分</span>`;
+  else if (g === 'C') out += `<span class="tag tag-grade-c" title="${esc(tip)}">⚠ C級 ${sc}分</span>`;
+  if (srcs.length >= 2) {
+    out += `<span class="tag tag-multi" title="跨來源比對確認：${esc(srcs.join(' ＋ '))}">🔗 跨來源×${srcs.length}</span>`;
+  }
+  if (a.freshness_status === 'archive') {
+    out += '<span class="tag tag-archive" title="2024 以前或 113 學年以前之歷史公告">🕰 歷史</span>';
+  }
+  return out;
+}
+
+function renderPoolRow(a, rowIdx) {
+  const lvls = (a.levels || []).join('/') || '未標';
+  const types = (a.recruit_types || []).map(t => `<span class="tag tag-type">${esc(t)}</span>`).join('');
+  const sems = (a.semesters || []).slice(0, 2).map(s => `<span class="tag">${esc(s)}</span>`).join('');
+  const bodyTag = a.body_fetched ? '<span class="tag tag-body">📄 已爬內文</span>' : '';
+  const pdfTag = a.pdf_fetched ? '<span class="tag tag-pdf">📑 已解析PDF</span>' : '';
+  const resTag = a.is_result_notice ? '<span class="tag tag-res">放榜/錄取</span>' : '';
+  const kTag = a.is_kindergarten ? '<span class="tag">幼兒園</span>' : '';
+  const trustTags = renderTrustBadges(a);
+  const dateBadge = a.published_date
+    ? `<div style="margin-top:3px;"><span class="tag tag-date">📅 ${esc(a.published_date)}</span></div>`
+    : `<div style="font-size:11px;color:var(--muted);margin-top:2px;">${esc(a.cms_detected || '未標日期')}</div>`;
+  const previewTxt = a.body_preview || a.snippet || '';
+  const preview = previewTxt ? `<div class="excerpt">${esc(previewTxt)}</div>` : '';
+  return `<tr>
+    <td>${rowIdx}</td>
+    <td><strong>${esc(a.city || '-')}</strong><div style="font-size:12px;color:var(--muted)">${esc(lvls)} ${a.ownership ? '('+esc(a.ownership)+')' : ''}</div></td>
+    <td><strong>${esc(a.school_name || '(詳公告)')}</strong>${dateBadge}</td>
+    <td><div>${types || '-'}</div><div>${sems}${resTag}${kTag}</div><div>${trustTags}</div><div>${bodyTag}${pdfTag}</div></td>
+    <td>
+      <div style="font-weight:700">${esc(a.title)}</div>
+      ${preview}
+      ${renderLinksBlock(a)}
+    </td>
+  </tr>`;
+}
+
+async function loadPool(offset, append = false) {
+  const limit = getPoolLimit();
+  const reqOffset = Math.max(0, offset);
+  if (!append) poolOffset = reqOffset;
+  if (poolAbort) poolAbort.abort();
+  poolAbort = new AbortController();
+
+  const q = document.getElementById('poolQuickSearch').value.trim();
+  const dr = document.getElementById('poolDateRange').value;
+  const sortBy = document.getElementById('poolSortBy').value || 'default';
+  const params = new URLSearchParams({
+    q,
+    sort_by: sortBy,
+    offset: String(reqOffset),
+    limit: String(limit),
+  });
+  if (dr === 'dated') {
+    params.set('only_with_date', 'true');
+  } else if (dr) {
+    params.set('date_from', daysAgoIso(parseInt(dr, 10)));
+    params.set('date_to', fmtDateIso(new Date()));
+  }
+
+  let data;
+  try {
+    const resp = await fetch(`/api/pool?${params.toString()}`, {signal: poolAbort.signal});
+    data = await resp.json();
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    throw e;
+  }
+
+  poolTotal = data.total;
+  poolLoadedEnd = reqOffset + data.items.length;
+  document.getElementById('poolMeta').innerHTML =
+    `整組公告名單：共 <strong style="color:var(--primary)">${data.total.toLocaleString()}</strong> 筆（總池 ${data.pool_total.toLocaleString()} 筆｜含日期 ${(data.dated_total || 0).toLocaleString()} 筆｜已爬網頁內文 ${data.bodies_total} 篇）`;
+  document.getElementById('poolPage').textContent = poolTotal
+    ? `已載入第 ${poolOffset + 1} – ${poolLoadedEnd} 筆 / 共 ${poolTotal.toLocaleString()} 筆`
+    : '0 筆';
+  document.getElementById('poolPrev').disabled = poolOffset <= 0;
+  document.getElementById('poolNext').disabled = poolLoadedEnd >= poolTotal;
+
+  const tbody = document.getElementById('poolBody');
+  const html = data.items.map((a, i) => renderPoolRow(a, reqOffset + i + 1)).join('');
+  if (!append) {
+    tbody.innerHTML = data.items.length
+      ? html
+      : '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px;">目前範圍內無符合公告，請放寬日期或按下「🚀 全面開始爬取」。</td></tr>';
+  } else if (html) {
+    tbody.insertAdjacentHTML('beforeend', html);
+  }
+
+  const moreWrap = document.getElementById('poolMoreWrap');
+  const rem = poolTotal - poolLoadedEnd;
+  if (rem > 0) {
+    moreWrap.classList.remove('hidden');
+    document.getElementById('poolMoreBtn').textContent = `⬇️ 繼續緩衝載入下一批 ${Math.min(limit, rem)} 筆（剩餘 ${rem.toLocaleString()} 筆）`;
+  } else {
+    moreWrap.classList.add('hidden');
+  }
+}
+
+function pagePool(d) {
+  const limit = getPoolLimit();
+  loadPool(Math.max(0, poolOffset + d * limit), false);
+}
+function loadMorePool() {
+  loadPool(poolLoadedEnd, true);
+}
+
+// ---------- TAB 2: 後置規則條件篩選（快取＋分批緩衝）＋ 手動 PDF 內文檢索 ----------
+let currentPdfJobId = null;
+let pdfModeActive = false;
+
+function buildCurrentFilterBase() {
+  const subjects = document.getElementById('subjectInput').value.split(/[\s,，、]+/).filter(Boolean);
+  const city = document.getElementById('citySelect').value;
+  const kw = document.getElementById('kwInput').value.trim();
+  return {
+    levels: getChipValues('levelChips'),
+    recruit_types: getChipValues('typeChips'),
+    semester: document.getElementById('semesterInput').value.trim(),
+    strict_semester: document.getElementById('strictSem').checked,
+    subjects,
+    cities: city ? [city] : [],
+    ownership: document.getElementById('ownershipSelect').value,
+    keywords: kw ? kw.split(/\s+/) : [],
+    include_results: document.getElementById('includeResults').checked,
+    exclude_kindergarten: document.getElementById('excludeKinder').checked,
+    date_from: document.getElementById('dateFrom').value || '',
+    date_to: document.getElementById('dateTo').value || '',
+    only_with_date: document.getElementById('onlyWithDate').checked,
+    min_confidence: document.getElementById('minConfidence').value || '',
+    exclude_archive: document.getElementById('excludeArchive').checked,
+    sort_by: document.getElementById('fltSortBy').value || 'score',
+  };
+}
+
+function renderFilterRow(a, rowIdx) {
+  const lvls = (a.levels || []).join('/') || '未標';
+  const types = (a.recruit_types || []).map(t => `<span class="tag tag-type">${esc(t)}</span>`).join('');
+  const sems = (a.semesters || []).slice(0, 2).map(s => `<span class="tag ${a.semester_match_mode === 'exact' ? 'tag-exact' : ''}">${esc(s)}${a.semester_match_mode === 'exact' ? ' ★' : ''}</span>`).join('');
+  const bodyTag = a.body_fetched ? '<span class="tag tag-body">📄 已爬內文</span>' : '';
+  const pdfTag = a.pdf_fetched ? '<span class="tag tag-pdf">📑 已解析PDF</span>' : '';
+  const kTag = a.is_kindergarten ? '<span class="tag">幼兒園</span>' : '';
+  const trustTags = renderTrustBadges(a);
+  const dateBadge = a.published_date
+    ? `<div style="margin-top:3px;"><span class="tag tag-date">📅 ${esc(a.published_date)}</span></div>`
+    : `<div style="font-size:11px;color:var(--muted);margin-top:2px;">${esc(a.cms_detected || '未標日期')}</div>`;
+  const subjs = (a.subjects_matched || []).length ? `<div style="color:var(--ok);font-size:12px;font-weight:700;margin-top:3px;">命中科別：${esc(a.subjects_matched.join('、'))}</div>` : '';
+  const excerptHtml = a.matched_excerpt
+    ? `<div class="excerpt"><strong>${a.matched_excerpt.startsWith('【PDF') ? '' : '內文命中摘錄：'}</strong>${esc(a.matched_excerpt)}</div>`
+    : (a.body_preview ? `<div class="excerpt">${esc(a.body_preview)}</div>` : (a.snippet ? `<div class="excerpt">${esc(a.snippet)}</div>` : ''));
+  return `<tr>
+    <td>${rowIdx}</td>
+    <td><strong>${esc(a.city || '-')}</strong><div style="font-size:12px;color:var(--muted)">${esc(lvls)} ${a.ownership ? '('+esc(a.ownership)+')' : ''}</div></td>
+    <td><strong>${esc(a.school_name || '(詳公告)')}</strong>${dateBadge}</td>
+    <td><div>${types || '-'}</div><div>${sems}${kTag}</div><div>${trustTags}</div><div>${bodyTag}${pdfTag}</div></td>
+    <td>
+      <div style="font-weight:700">${esc(a.title)}</div>
+      ${subjs}${excerptHtml}
+      ${renderLinksBlock(a)}
+    </td>
+    <td style="font-weight:800">${Math.round(a.relevance_score || 0)}</td>
+  </tr>`;
+}
+
+function renderFilterTableData(items, totalMatched, reqOffset, limit, append, metaHtml) {
+  fltTotal = totalMatched;
+  fltLoadedEnd = reqOffset + items.length;
+  document.getElementById('filterMeta').innerHTML = metaHtml;
+  document.getElementById('fltPage').textContent = fltTotal
+    ? `已顯示第 ${fltOffset + 1} – ${fltLoadedEnd} 筆 / 共 ${fltTotal.toLocaleString()} 筆`
+    : '0 筆';
+  document.getElementById('fltPrev').disabled = fltOffset <= 0;
+  document.getElementById('fltNext').disabled = fltLoadedEnd >= fltTotal;
+
+  const tbody = document.getElementById('filterBody');
+  const html = items.map((a, i) => renderFilterRow(a, reqOffset + i + 1)).join('');
+  if (!append) {
+    tbody.innerHTML = items.length
+      ? html
+      : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:28px;">目前條件下查無符合公告；若想搜尋簡章 PDF 內文中的科別，請於上方「步驟三：PDF 簡章內文檢索」手動啟動！</td></tr>';
+  } else if (html) {
+    tbody.insertAdjacentHTML('beforeend', html);
+  }
+
+  const moreWrap = document.getElementById('fltMoreWrap');
+  const rem = fltTotal - fltLoadedEnd;
+  if (rem > 0) {
+    moreWrap.classList.remove('hidden');
+    document.getElementById('fltMoreBtn').textContent = `⬇️ 繼續載入下一批 ${Math.min(limit, rem)} 筆（還有 ${rem.toLocaleString()} 筆在緩衝區）`;
+  } else {
+    moreWrap.classList.add('hidden');
+  }
+}
+
+async function runFilter(offset, append = false) {
+  // 若使用者修改了一般條件，自動退回一般篩選模式（PDF 檢索需手動再次啟動）
+  if (!append && pdfModeActive) {
+    pdfModeActive = false;
+    currentPdfJobId = null;
+    document.getElementById('pdfSearchCard').classList.remove('active-pdf');
+    document.getElementById('clearPdfBtn').classList.add('hidden');
+    document.getElementById('pdfModeBadge').textContent = '未啟用（待手動啟動）';
+  }
+  const limit = getFltLimit();
+  const reqOffset = Math.max(0, offset);
+  if (!append) fltOffset = reqOffset;
+  if (fltAbort) fltAbort.abort();
+  fltAbort = new AbortController();
+
+  const busy = document.getElementById('filterBusy');
+  busy.classList.remove('hidden');
+
+  const payload = {
+    ...buildCurrentFilterBase(),
+    search_pdf: false,
+    offset: reqOffset,
+    limit,
+  };
+
+  let data;
+  try {
+    const resp = await fetch('/api/filter', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      signal: fltAbort.signal,
+    });
+    data = await resp.json();
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    busy.classList.add('hidden');
+    throw e;
+  }
+  busy.classList.add('hidden');
+
+  const cacheNote = data.cache_hit ? ' · 快取緩衝命中' : '';
+  const metaHtml = `一般條件篩選：從整組 ${data.pool_total.toLocaleString()} 筆中篩出 <strong style="color:var(--primary)">${data.total_matched.toLocaleString()}</strong> 筆（${data.elapsed_ms} ms${cacheNote}｜未含 PDF 內文）`;
+  renderFilterTableData(data.items, data.total_matched, reqOffset, limit, append, metaHtml);
+}
+
+function setPdfChip(val) {
+  document.getElementById('pdfQueryInput').value = val;
+}
+
+async function startPdfSearch() {
+  const base = buildCurrentFilterBase();
+  const pdfQuery = document.getElementById('pdfQueryInput').value.trim();
+  const maxPdfs = parseInt(document.getElementById('pdfMaxFetch').value || '80', 10);
+  const fetchMissing = document.getElementById('pdfFetchMissing').checked;
+
+  document.getElementById('startPdfBtn').disabled = true;
+  document.getElementById('stopPdfBtn').classList.remove('hidden');
+  document.getElementById('pdfProgressBox').classList.remove('hidden');
+  document.getElementById('pdfPhaseText').textContent = '正在啟動篩選後 PDF 簡章內文檢索...';
+  document.getElementById('pdfProgressFill').style.width = '8%';
+  document.getElementById('pdfModeBadge').textContent = '⏳ PDF 檢索執行中...';
+
+  const resp = await fetch('/api/pdf_search/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      ...base,
+      pdf_query: pdfQuery,
+      max_pdfs: maxPdfs,
+      fetch_missing_pdfs: fetchMissing,
+    }),
+  });
+  const data = await resp.json();
+  currentPdfJobId = data.job_id;
+  pdfModeActive = true;
+  document.getElementById('pdfSearchCard').classList.add('active-pdf');
+  document.getElementById('clearPdfBtn').classList.remove('hidden');
+  pollPdfSearch(0, false);
+}
+
+async function stopPdfSearch() {
+  if (!currentPdfJobId) return;
+  await fetch(`/api/pdf_search/stop/${currentPdfJobId}`, {method: 'POST'});
+  document.getElementById('stopPdfBtn').disabled = true;
+}
+
+function clearPdfSearch() {
+  pdfModeActive = false;
+  currentPdfJobId = null;
+  document.getElementById('pdfSearchCard').classList.remove('active-pdf');
+  document.getElementById('pdfProgressBox').classList.add('hidden');
+  document.getElementById('clearPdfBtn').classList.add('hidden');
+  document.getElementById('pdfModeBadge').textContent = '未啟用（待手動啟動）';
+  runFilter(0, false);
+}
+
+async function pollPdfSearch(offset = 0, append = false) {
+  if (!currentPdfJobId) return;
+  const limit = getFltLimit();
+  const reqOffset = Math.max(0, offset);
+  if (!append) fltOffset = reqOffset;
+  const resp = await fetch(`/api/pdf_search/status/${currentPdfJobId}?offset=${reqOffset}&limit=${limit}`);
+  const d = await resp.json();
+
+  document.getElementById('pdfPhaseText').textContent = d.phase;
+  document.getElementById('pdfElapsedText').textContent = `${d.elapsed_sec}s`;
+  const pct = d.status !== 'running'
+    ? 100
+    : (d.to_fetch_total > 0 ? Math.max(10, Math.round((d.fetched_done / d.to_fetch_total) * 100)) : 50);
+  document.getElementById('pdfProgressFill').style.width = `${Math.min(100, pct)}%`;
+  document.getElementById('pdfMetricText').textContent =
+    `候選公告：${d.candidates_total} 筆 ｜ 補抓進度：${d.fetched_done}/${d.to_fetch_total} 則（新解析 ${d.pdfs_parsed_ok} 份 PDF、原快取 ${d.cached_pdfs} 份） ｜ PDF 檢索命中：${d.total_matched} 筆`;
+
+  if (d.status === 'running') {
+    setTimeout(() => pollPdfSearch(0, false), 1000);
+  } else {
+    document.getElementById('startPdfBtn').disabled = false;
+    document.getElementById('stopPdfBtn').classList.add('hidden');
+    document.getElementById('stopPdfBtn').disabled = false;
+    document.getElementById('pdfModeBadge').textContent = `✅ PDF 檢索已啟用（命中 ${d.total_matched} 筆）`;
+    const metaHtml = `📑 <strong style="color:var(--arts);">PDF 內文檢索結果</strong>：於 ${d.candidates_total.toLocaleString()} 筆篩選候選中命中 <strong style="color:var(--arts);">${d.total_matched.toLocaleString()}</strong> 筆（含簡章 PDF 內文比對）`;
+    renderFilterTableData(d.items, d.total_matched, reqOffset, limit, append, metaHtml);
+    initStats();
+  }
+}
+
+function pageFilter(d) {
+  const limit = getFltLimit();
+  const nextOff = Math.max(0, fltOffset + d * limit);
+  if (pdfModeActive && currentPdfJobId) {
+    pollPdfSearch(nextOff, false);
+  } else {
+    runFilter(nextOff, false);
+  }
+}
+function loadMoreFilter() {
+  if (pdfModeActive && currentPdfJobId) {
+    pollPdfSearch(fltLoadedEnd, true);
+  } else {
+    runFilter(fltLoadedEnd, true);
+  }
+}
+
+function resetFilterUI() {
+  pdfModeActive = false;
+  currentPdfJobId = null;
+  document.getElementById('pdfSearchCard').classList.remove('active-pdf');
+  document.getElementById('pdfProgressBox').classList.add('hidden');
+  document.getElementById('clearPdfBtn').classList.add('hidden');
+  document.getElementById('pdfQueryInput').value = '';
+  document.getElementById('pdfModeBadge').textContent = '未啟用（待手動啟動）';
+  document.querySelectorAll('#levelChips .chip, #typeChips .chip').forEach(el => el.classList.add('on'));
+  document.querySelectorAll('#tab-filter .chip-arts, #tab-filter .chip:not(#levelChips .chip):not(#typeChips .chip)').forEach(el => el.classList.remove('on'));
+  document.getElementById('semesterInput').value = '115-2';
+  document.getElementById('strictSem').checked = false;
+  document.getElementById('subjectInput').value = '';
+  document.getElementById('citySelect').value = '';
+  document.getElementById('ownershipSelect').value = '全部';
+  document.getElementById('kwInput').value = '';
+  document.getElementById('minConfidence').value = '';
+  document.getElementById('excludeArchive').checked = true;
+  document.getElementById('includeResults').checked = false;
+  document.getElementById('excludeKinder').checked = true;
+  document.getElementById('dateFrom').value = '';
+  document.getElementById('dateTo').value = '';
+  document.getElementById('onlyWithDate').checked = false;
+  document.getElementById('fltSortBy').value = 'score';
+  document.querySelectorAll('#dateQuickChips .chip').forEach(c => c.classList.remove('on'));
+  const allDateChip = document.querySelector('#dateQuickChips .chip[data-days=""]');
+  if (allDateChip) allDateChip.classList.add('on');
+  runFilter(0, false);
+}
+
+// ---------- TAB 3: 全台 3,901 校名單 ----------
+async function loadDirectory(offset) {
+  dirOffset = Math.max(0, offset);
+  const params = new URLSearchParams({
+    city: document.getElementById('dirCity').value,
+    level: document.getElementById('dirLevel').value,
+    ownership: document.getElementById('dirOwn').value,
+    q: document.getElementById('dirQuery').value.trim(),
+    limit: '80',
+    offset: String(dirOffset),
+  });
+  const data = await (await fetch('/api/schools?' + params.toString())).json();
+  dirTotal = data.total;
+  document.getElementById('dirSummary').textContent = `符合條件共 ${data.total.toLocaleString()} 所學校（全台總名錄 3,901 校）`;
+  document.getElementById('dirPageInfo').textContent = `第 ${dirOffset + 1} – ${Math.min(dirOffset + 80, dirTotal)} 筆 / 共 ${dirTotal} 筆`;
+  document.getElementById('prevPageBtn').disabled = dirOffset <= 0;
+  document.getElementById('nextPageBtn').disabled = dirOffset + 80 >= dirTotal;
+  document.getElementById('dirBody').innerHTML = data.items.map(s => `<tr>
+    <td style="font-family:monospace">${esc(s.code)}</td>
+    <td>${esc(s.city)}</td>
+    <td>${esc(s.levels.join('/'))}</td>
+    <td>${esc(s.ownership)}</td>
+    <td><strong>${esc(s.name)}</strong></td>
+    <td><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></td>
+  </tr>`).join('');
+}
+
+function changeDirPage(d) { loadDirectory(dirOffset + d * 80); }
+
+// ---------- TAB 3: 增量變動掃描與定時自動追蹤 (v5.2) ----------
+let tkPollTimer = null;
+let tkLastNotifiedUnread = 0;
+let tkWasScanning = false;
+let tkConfigHydrated = false;
+
+document.querySelectorAll('#tkWfLevels .chip, #tkWfTypes .chip').forEach(el => {
+  el.addEventListener('click', () => el.classList.toggle('on'));
+});
+
+function requestNotifyPerm(cb) {
+  if (cb.checked && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+}
+
+function collectTrackerPayload(runImmediately = true) {
+  const scanCity = document.getElementById('tkScanCity').value;
+  const wfSubjs = document.getElementById('tkWfSubjects').value.trim().split(/[\s,，、]+/).filter(Boolean);
+  return {
+    interval_minutes: parseInt(document.getElementById('tkInterval').value || '30', 10),
+    scope: document.getElementById('tkScope').value,
+    cities: scanCity ? [scanCity] : [],
+    levels: getChipValues('tkWfLevels'),
+    max_schools: parseInt(document.getElementById('tkMaxSchools').value || '120', 10),
+    crawl_body_for_new: document.getElementById('tkCrawlBodyNew').checked,
+    webhook_url: document.getElementById('tkWebhook').value.trim(),
+    run_immediately: runImmediately,
+    watch_filter: {
+      levels: getChipValues('tkWfLevels'),
+      recruit_types: getChipValues('tkWfTypes'),
+      semester: document.getElementById('tkWfSemester').value.trim(),
+      subjects: wfSubjs,
+      cities: scanCity ? [scanCity] : [],
+      keywords: [],
+      include_results: false,
+      exclude_kindergarten: true,
+    },
+  };
+}
+
+function hydrateTrackerConfig(cfg) {
+  if (!cfg || tkConfigHydrated) return;
+  tkConfigHydrated = true;
+  if (cfg.scope) document.getElementById('tkScope').value = cfg.scope;
+  if (cfg.interval_minutes) document.getElementById('tkInterval').value = String(cfg.interval_minutes);
+  if (cfg.max_schools !== undefined) document.getElementById('tkMaxSchools').value = String(cfg.max_schools);
+  if (cfg.cities && cfg.cities.length) document.getElementById('tkScanCity').value = cfg.cities[0];
+  if (cfg.webhook_url) document.getElementById('tkWebhook').value = cfg.webhook_url;
+  document.getElementById('tkCrawlBodyNew').checked = cfg.crawl_body_for_new !== false;
+  const wf = cfg.watch_filter || {};
+  const lvSet = new Set(wf.levels || []);
+  const tySet = new Set(wf.recruit_types || []);
+  document.querySelectorAll('#tkWfLevels .chip').forEach(c => c.classList.toggle('on', lvSet.has(c.dataset.val)));
+  document.querySelectorAll('#tkWfTypes .chip').forEach(c => c.classList.toggle('on', tySet.has(c.dataset.val)));
+  if (wf.subjects && wf.subjects.length) document.getElementById('tkWfSubjects').value = wf.subjects.join(' ');
+  if (wf.semester) document.getElementById('tkWfSemester').value = wf.semester;
+}
+
+async function trackerRunOnce() {
+  document.getElementById('tkRunOnceBtn').disabled = true;
+  await fetch('/api/tracker/run_once', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(collectTrackerPayload(true)),
+  });
+  pollTrackerStatus();
+}
+
+async function trackerStart() {
+  await fetch('/api/tracker/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(collectTrackerPayload(true)),
+  });
+  pollTrackerStatus();
+}
+
+async function trackerStop() {
+  await fetch('/api/tracker/stop', {method: 'POST'});
+  pollTrackerStatus();
+}
+
+async function trackerMarkSeen() {
+  await fetch('/api/tracker/mark_seen', {method: 'POST'});
+  tkLastNotifiedUnread = 0;
+  pollTrackerStatus();
+  loadTrackerHistory();
+}
+
+async function trackerClearHistory() {
+  if (!confirm('確定清空歷史變動紀錄嗎？（不會清除基準指紋與既有公告池，下次增量掃描仍只查新變動）')) return;
+  await fetch('/api/tracker/clear_history', {method: 'POST'});
+  tkLastNotifiedUnread = 0;
+  pollTrackerStatus();
+  loadTrackerHistory();
+}
+
+function switchTrackerSub(mode) {
+  ['events', 'runs', 'sites'].forEach(m => {
+    const viewId = 'tkView' + m.charAt(0).toUpperCase() + m.slice(1);
+    const btnId = 'tkSub' + m.charAt(0).toUpperCase() + m.slice(1) + 'Btn';
+    document.getElementById(viewId).classList.toggle('hidden', m !== mode);
+    document.getElementById(btnId).classList.toggle('btn-primary', m === mode);
+  });
+  document.getElementById('tkEventFilterControls').classList.toggle('hidden', mode !== 'events');
+  loadTrackerHistory();
+}
+
+async function pollTrackerStatus() {
+  clearTimeout(tkPollTimer);
+  try {
+    const d = await (await fetch('/api/tracker/status')).json();
+    hydrateTrackerConfig(d.config);
+    const st = d.stats || {};
+    const unread = st.unread_count || 0;
+    const unreadMatched = st.unread_matched_count || 0;
+
+    // 頂部狀態與未讀紅點
+    const topB = document.getElementById('trackerTopBadge');
+    const tabB = document.getElementById('tbTrackerUnread');
+    if (d.is_scanning) {
+      topB.textContent = '🔄 增量掃描中...';
+      topB.style.borderColor = 'var(--primary)';
+      topB.style.color = 'var(--primary)';
+    } else if (d.scheduler_enabled) {
+      topB.textContent = `🟢 定時追蹤中${d.next_run_at ? '（下次 ' + d.next_run_at + '）' : ''}${unread ? '｜🆕 ' + unread : ''}`;
+      topB.style.borderColor = 'var(--ok)';
+      topB.style.color = 'var(--ok)';
+    } else {
+      topB.textContent = `⏱️ 增量追蹤：待命${unread ? '｜🆕 ' + unread + ' 未讀' : ''}`;
+      topB.style.borderColor = '';
+      topB.style.color = '';
+    }
+    tabB.textContent = String(unread);
+    tabB.classList.toggle('hidden', unread <= 0);
+
+    // 4 張追蹤 KPI 卡片
+    document.getElementById('tkKnownAnns').textContent = `${(st.known_announcements || 0).toLocaleString()} 筆 / ${(st.tracked_sites || 0).toLocaleString()} 校`;
+    const lr = st.last_run;
+    if (lr && lr.sites_checked > 0) {
+      const skipped = (lr.sites_304 || 0) + (lr.sites_hash_skipped || 0) + (lr.sites_error_skipped || 0);
+      const pct = Math.round(skipped * 100 / lr.sites_checked);
+      document.getElementById('tkSkipRate').textContent = `${pct}%（略過 ${skipped}/${lr.sites_checked} 校）`;
+    } else {
+      document.getElementById('tkSkipRate').textContent = lr ? `平台極速 ${lr.duration_sec}s` : '尚未增量掃描';
+    }
+    document.getElementById('tkUnreadNum').textContent = `${unread} 筆（符合提醒 ${unreadMatched}）`;
+    if (d.scheduler_enabled) {
+      const mins = d.next_run_in_sec != null ? Math.ceil(d.next_run_in_sec / 60) : 0;
+      document.getElementById('tkNextRun').textContent = d.is_scanning ? '掃描執行中' : `運作中（約 ${mins} 分後）`;
+    } else {
+      document.getElementById('tkNextRun').textContent = '未啟動排程';
+    }
+
+    // 進度列與按鈕狀態
+    document.getElementById('tkStatePill').textContent = d.is_scanning ? '🔄 掃描中' : (d.scheduler_enabled ? '🟢 定時追蹤運作中' : '待命中');
+    document.getElementById('tkPhaseText').textContent = d.phase || '';
+    document.getElementById('tkSiteCounters').textContent = d.sites_total
+      ? `已查 ${d.sites_done}/${d.sites_total} 校｜304:${d.sites_304} 指紋未變:${d.sites_hash_skipped} 冷卻:${d.sites_error_skipped} 變動:${d.sites_changed}`
+      : '';
+    const pFill = d.is_scanning
+      ? (d.sites_total ? Math.min(95, Math.round(d.sites_done * 100 / d.sites_total)) : 35)
+      : (lr ? 100 : 0);
+    document.getElementById('tkProgressFill').style.width = pFill + '%';
+
+    document.getElementById('tkRunOnceBtn').disabled = d.is_scanning;
+    document.getElementById('tkStartBtn').classList.toggle('hidden', d.scheduler_enabled);
+    document.getElementById('tkStopBtn').classList.toggle('hidden', !d.scheduler_enabled);
+
+    // 若剛結束一次掃描，自動重整歷史清單與主公告池統計；並觸發桌面通知
+    if (tkWasScanning && !d.is_scanning) {
+      loadTrackerHistory();
+      if (unreadMatched > tkLastNotifiedUnread && document.getElementById('tkDesktopNotify').checked) {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification('🎓 偵測到新教師甄選變動公告！', {
+            body: `新增／更新 ${unreadMatched} 則符合追蹤條件的公告，點擊返回查看。`,
+          });
+        }
+      }
+      tkLastNotifiedUnread = unreadMatched;
+    }
+    tkWasScanning = d.is_scanning;
+
+    // 掃描中每 1.2 秒輪詢；排程運作中每 10 秒輪詢倒數
+    if (d.is_scanning) {
+      tkPollTimer = setTimeout(pollTrackerStatus, 1200);
+    } else if (d.scheduler_enabled) {
+      tkPollTimer = setTimeout(pollTrackerStatus, 10000);
+    }
+  } catch (e) {}
+}
+
+async function loadTrackerHistory() {
+  const onlyMatched = document.getElementById('tkOnlyMatched').checked;
+  const onlyUnread = document.getElementById('tkOnlyUnread').checked;
+  const params = new URLSearchParams({
+    only_matched: String(onlyMatched),
+    only_unread: String(onlyUnread),
+    limit: '150',
+  });
+  const d = await (await fetch('/api/tracker/history?' + params.toString())).json();
+
+  // 1. 新變動公告動態
+  const evBody = document.getElementById('tkEventsBody');
+  evBody.innerHTML = d.events.length ? d.events.map(ev => {
+    const typeTag = ev.change_type === 'updated'
+      ? '<span class="tag tag-res">✏️ 更新</span>'
+      : '<span class="tag tag-exact">🆕 新增</span>';
+    const matchTag = ev.matched_watch_filter ? '<span class="tag tag-grade-a">🔔 符合</span>' : '';
+    const unreadDot = ev.seen ? '' : '<span style="color:var(--err);font-weight:800;">● </span>';
+    const prevLine = ev.prev_title
+      ? `<div style="font-size:11px;color:var(--muted);text-decoration:line-through;margin-top:2px;">原標題：${esc(ev.prev_title)}</div>`
+      : '';
+    const atts = (ev.attachment_urls || []).length
+      ? `<div class="att-list">${ev.attachment_urls.map(x => `<a class="att-pill" href="${esc(x.url)}" target="_blank" rel="noopener">📎 ${esc(x.name || '附檔')} ↗</a>`).join('')}</div>`
+      : '';
+    return `<tr>
+      <td>${unreadDot}${typeTag} ${matchTag}<div style="font-size:11px;color:var(--muted);margin-top:3px;">${esc((ev.detected_at || '').slice(5, 16))}</div></td>
+      <td><strong>${esc(ev.city || '-')}</strong><div style="font-size:11px;color:var(--muted);">${esc((ev.levels || []).join('/') || '-')}</div></td>
+      <td><strong>${esc(ev.school_name || '(詳公告)')}</strong><div style="font-size:11px;color:var(--muted);">${esc(ev.published_date || '')}</div></td>
+      <td>${(ev.recruit_types || []).map(t => `<span class="tag tag-type">${esc(t)}</span>`).join('') || '-'}<div>${(ev.semesters || []).slice(0,2).map(s => `<span class="tag">${esc(s)}</span>`).join('')}</div></td>
+      <td>
+        <div style="font-weight:600;">${esc(ev.title)}</div>
+        ${prevLine}
+        ${ev.matched_excerpt ? `<div class="excerpt">${esc(ev.matched_excerpt)}</div>` : ''}
+        <div style="margin-top:4px;font-size:12px;">
+          ${ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">📄 公告原文 ↗</a>` : ''}
+          ${ev.school_url ? ` ｜ <a href="${esc(ev.school_url)}" target="_blank" rel="noopener">🏫 學校官網 ↗</a>` : ''}
+        </div>
+        ${atts}
+      </td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:26px;">目前尚無新變動公告。點擊上方「⚡ 立即執行一次增量掃描」或啟動「▶️ 定時自動追蹤」，系統只會回報相對於基準庫新增或更新的招考資訊。</td></tr>';
+
+  // 2. 歷次掃描效率紀錄
+  document.getElementById('tkRunsBody').innerHTML = d.runs.length ? d.runs.map(r => `<tr>
+    <td style="font-family:monospace;font-size:12px;">${esc(r.finished_at || r.started_at)}</td>
+    <td><span class="tag">${r.trigger === 'scheduled' ? '⏱️ 定時排程' : '⚡ 手動增量'}</span></td>
+    <td>${r.duration_sec}s</td>
+    <td>${r.sites_checked}</td>
+    <td class="ok">${r.sites_304}</td>
+    <td class="ok">${r.sites_hash_skipped}</td>
+    <td style="color:var(--muted);">${r.sites_error_skipped}</td>
+    <td><strong>${r.sites_changed}</strong></td>
+    <td class="ok"><strong>${r.new_count}</strong></td>
+    <td class="warn"><strong>${r.updated_count}</strong></td>
+    <td style="color:var(--arts);font-weight:700;">${r.alert_matched_count}</td>
+  </tr>`).join('') : '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:20px;">尚無增量掃描紀錄。</td></tr>';
+
+  // 3. 已記憶校網指紋端點
+  document.getElementById('tkSitesBody').innerHTML = d.sites.length ? d.sites.map(s => `<tr>
+    <td><strong>${esc(s.city || '')} ${esc(s.name || s.code)}</strong></td>
+    <td><span class="tag">${esc(s.cms || '-')}</span></td>
+    <td style="font-size:12px;"><a href="${esc(s.final_url || s.url)}" target="_blank" rel="noopener">${esc((s.final_url || s.url || '').slice(0, 65))}</a></td>
+    <td style="font-size:11px;">${(s.etag || s.last_modified) ? '<span class="tag tag-grade-a">✓ ETag/304</span>' : '<span class="tag">指紋比對</span>'}</td>
+    <td><span class="tag">${esc(s.last_status || '-')}</span></td>
+    <td style="font-size:11px;font-family:monospace;">${esc((s.last_checked_at || '').slice(5, 16))}</td>
+    <td style="font-size:11px;font-family:monospace;">${esc((s.last_changed_at || '-').slice(5, 16))}</td>
+  </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">尚未建立個別校網指紋（執行一次全面爬取或增量掃描後，系統將自動記憶各校有效公告端點與 ETag／指紋）。</td></tr>';
+}
+
+// ---------- 雲端公開網站一鍵同步發布 (v5.4) ----------
+const CL_LS_KEY = 'tw_teacher_admin_cfg_v1';
+function loadCloudPublishCfg() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CL_LS_KEY) || '{}');
+    if (c.repo) document.getElementById('clRepo').value = c.repo;
+    if (c.branch) document.getElementById('clBranch').value = c.branch;
+    if (c.token) document.getElementById('clToken').value = c.token;
+  } catch (_) {}
+}
+
+async function cloudExportLocal() {
+  const msg = document.getElementById('clStatusMsg');
+  msg.textContent = '⏳ 正在匯出 cloud_site/data...';
+  try {
+    const note = document.getElementById('clNote').value.trim() || '本機 Web GUI 匯出最新資料';
+    const r = await fetch('/api/cloud/export?note=' + encodeURIComponent(note), { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || '匯出失敗');
+    msg.textContent = `✅ 已匯出至 cloud_site/data（${d.meta.total_announcements} 筆・${d.meta.announcements_gz_kb} KB・hash ${d.meta.data_hash}）`;
+  } catch (e) {
+    msg.textContent = '❌ ' + e.message;
+  }
+}
+
+async function cloudPublishNow() {
+  const btn = document.getElementById('clPublishBtn');
+  const msg = document.getElementById('clStatusMsg');
+  const repo = document.getElementById('clRepo').value.trim();
+  const branch = document.getElementById('clBranch').value.trim() || 'main';
+  const token = document.getElementById('clToken').value.trim();
+  const note = document.getElementById('clNote').value.trim();
+  if (!repo || !token) {
+    msg.textContent = '❌ 請先填入 GitHub 倉庫與 Token';
+    return;
+  }
+  localStorage.setItem(CL_LS_KEY, JSON.stringify({ repo, branch, token, prefix: 'cloud_site/data' }));
+  btn.disabled = true;
+  msg.textContent = '⏳ 正在壓縮並原子提交至雲端倉庫...';
+  try {
+    const r = await fetch('/api/cloud/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo, branch, token, prefix: 'cloud_site/data', update_note: note }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || '發布失敗');
+    msg.textContent = `✅ 發布成功！Commit ${d.commit_sha}（${d.meta.total_announcements} 筆，約 30~60 秒公開網站自動更新）`;
+  } catch (e) {
+    msg.textContent = '❌ ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+loadCloudPublishCfg();
+initStats();
+</script>
+</body>
+</html>

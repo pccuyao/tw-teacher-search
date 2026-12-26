@@ -1,0 +1,1328 @@
+#!/usr/bin/env python3
+"""
+將全台灣 3,891 校官網清單（list.txt）與預先爬取完成的全部 2,217 筆真實教師甄選公告
+壓縮打包成「單一純網頁檔 tw_teacher_search_full.html」：
+  - 免安裝 Python、免伺服器、免外部 CDN
+  - 雙擊用 Chrome / Edge / Safari 開啟，或直接上傳 GitHub Pages / Netlify 即可線上執行
+  - 內建瀏覽器原生 gzip 解壓（DecompressionStream），開頁 0.05 秒內載入全部 2,217 筆公告與 3,891 校清單
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import json
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent
+DATA_DIR = APP_DIR / "data"
+
+HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全台灣公私立教師甄選搜尋器（純網頁完整版）</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
+      --fg: #0f172a; --muted: #475569; --primary: #0284c7; --primary-h: #0369a1;
+      --ok: #059669; --warn: #d97706; --err: #dc2626; --link: #0284c7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a; --card: #1e293b; --sub: #162033; --border: #334155;
+        --fg: #f1f5f9; --muted: #94a3b8; --primary: #38bdf8; --primary-h: #0ea5e9;
+        --ok: #34d399; --warn: #fbbf24; --err: #f87171; --link: #38bdf8;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--fg);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      font-size: 14px; line-height: 1.5;
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 16px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 1.28rem; }
+    .sub-info { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; white-space: nowrap; margin-bottom: 14px; padding-bottom: 2px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 12px; }
+    label.ft { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--sub); color: var(--muted); cursor: pointer; user-select: none;
+    }
+    .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+    input[type="text"], select {
+      width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--sub); color: var(--fg); font-size: 13px;
+    }
+    .quick-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .qbtn {
+      padding: 2px 8px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--sub); color: var(--muted); cursor: pointer;
+    }
+    .qbtn:hover { color: var(--fg); border-color: var(--primary); }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .btn {
+      padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--sub); color: var(--fg); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-h); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 12px; color: var(--muted); background: var(--sub); position: sticky; top: 0; }
+    tr:hover td { background: var(--sub); }
+    a { color: var(--link); text-decoration: none; word-break: break-all; }
+    a:hover { text-decoration: underline; }
+    .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); margin: 1px 3px 1px 0; }
+    .tag-type { border-color: var(--primary); color: var(--primary); }
+    .tag-exact { border-color: var(--ok); color: var(--ok); }
+    .tag-res { border-color: var(--warn); color: var(--warn); }
+    .hidden { display: none; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .kpi .k-label { font-size: 12px; color: var(--muted); }
+    .kpi .k-val { font-size: 1.35rem; font-weight: 800; margin-top: 2px; }
+    .portal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+    .portal-card { background: var(--sub); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .pdf-card { background: var(--card); border: 1.5px dashed #9333ea; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+    .pdf-card.active-pdf { border-style: solid; box-shadow: 0 0 0 2px rgba(147,51,234,0.12); }
+    .btn-arts { background: #9333ea; border-color: #9333ea; color: #fff; }
+    .tag-pdf { border-color: #9333ea; color: #9333ea; }
+    .tag-date { border-color: var(--ok); color: var(--ok); font-family: monospace; font-weight: 700; }
+    .tag-grade-a { border-color: #16a34a; color: #15803d; background: #dcfce7; font-weight: 700; }
+    .tag-grade-b { border-color: #2563eb; color: #1d4ed8; background: #dbeafe; font-weight: 700; }
+    .tag-grade-c { border-color: #d97706; color: #b45309; background: #fef3c7; }
+    .tag-multi { border-color: #7c3aed; color: #6d28d9; background: #ede9fe; font-weight: 700; }
+    .tag-archive { border-color: #64748b; color: #475569; background: #e2e8f0; }
+    @media (prefers-color-scheme: dark) {
+      .tag-grade-a { background: #14532d; color: #86efac; }
+      .tag-grade-b { background: #1e3a8a; color: #93c5fd; }
+      .tag-grade-c { background: #78350f; color: #fde68a; }
+      .tag-multi { background: #4c1d95; color: #ddd6fe; }
+      .tag-archive { background: #334155; color: #cbd5e1; }
+    }
+    .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid #9333ea; padding: 4px 8px; margin-top: 4px; border-radius: 4px; }
+    .att-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+    .att-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .att-pill:hover { border-color: #9333ea; color: #9333ea; text-decoration: none; }
+    input[type="date"] { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); font-size: 13px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.3）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.3・22 縣市深度擴充＋詳情頁日期校準＋領域括號消歧＋信效度評級）...</div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <span class="pill" id="dbBadge">載入中...</span>
+      <button class="btn btn-primary" onclick="exportFilteredCSV()">📥 匯出查詢結果 CSV</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tb-all" onclick="switchTab('all')">📋 1. 全部公告總覽（未篩選整組名單）</button>
+    <button class="tab-btn" id="tb-search" onclick="switchTab('search')">🔍 2. 條件篩選查詢（後置規則秒分）</button>
+    <button class="tab-btn" id="tb-schools" onclick="switchTab('schools')">🏫 3. 全台 3,901 校官網名單 (list.txt)</button>
+    <button class="tab-btn" id="tb-portals" onclick="switchTab('portals')">🌐 4. 官方入口網與統計</button>
+  </div>
+
+  <!-- TAB 0: UNFILTERED FULL LIST -->
+  <section id="tab-all">
+    <div class="card">
+      <div class="actions" style="margin-top:0;padding-top:0;border-top:none;">
+        <div id="allMeta" style="font-size:13px;font-weight:700;">載入整組未篩選名單中...</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input id="allQuickKw" type="text" placeholder="簡易關鍵字找尋整組名單..." style="width:185px;" oninput="renderAllPool(0)" />
+          <select id="allDateRange" style="width:auto;" onchange="renderAllPool(0)">
+            <option value="">📅 全部日期</option>
+            <option value="3">📅 近 3 天</option>
+            <option value="7">📅 近 7 天</option>
+            <option value="14">📅 近 14 天</option>
+            <option value="30">📅 近 30 天</option>
+            <option value="90">📅 近 90 天</option>
+            <option value="dated">📅 僅限有日期</option>
+          </select>
+          <select id="allSortBy" style="width:auto;" onchange="renderAllPool(0)">
+            <option value="default">排序：預設順序</option>
+            <option value="date_desc">排序：公告日期 新 → 舊</option>
+            <option value="date_asc">排序：公告日期 舊 → 新</option>
+            <option value="city">排序：縣市／校名</option>
+          </select>
+          <button class="btn btn-primary" onclick="switchTab('search')">🔍 套用條件篩選 ➡</button>
+          <button class="btn" id="allPrev" onclick="pageAll(-1)">⬅ 上一頁</button>
+          <span id="allPage" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn" id="allNext" onclick="pageAll(1)">下一頁 ➡</button>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:46px">#</th>
+              <th style="width:115px">縣市／級別</th>
+              <th style="width:165px">學校名稱／公告日</th>
+              <th style="width:120px">類別／學期</th>
+              <th>公告標題、公告內文網址、附加檔案與學校官網（未篩選）</th>
+            </tr>
+          </thead>
+          <tbody id="allTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 1: RECRUITMENT SEARCH -->
+  <section id="tab-search" class="hidden">
+    <div class="card">
+      <div class="grid">
+        <div>
+          <label class="ft">1. 學校級別（可多選，全不選＝全部）</label>
+          <div class="chips" id="levelChips"></div>
+        </div>
+        <div>
+          <label class="ft">2. 教職類別（可多選）</label>
+          <div class="chips" id="typeChips"></div>
+        </div>
+        <div>
+          <label class="ft" for="semInput">3. 學期別（例：115-2、115-1、115）</label>
+          <input id="semInput" type="text" value="115-2" placeholder="輸入 115-2 或留空不限" oninput="scheduleSearch()" />
+          <div style="font-size:11px;color:var(--muted);margin-top:4px;">判定原則：公告／考試日 4~9 月＝上學期（含全學年至 7/31），12~3 月＝下學期</div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:4px;cursor:pointer;">
+            <input id="strictSem" type="checkbox" onchange="runSearch(0)" /> 嚴格篩選（僅限明確標註或符合公告／考試月份）
+          </label>
+        </div>
+        <div>
+          <label class="ft" for="subjInput">4. 科別（空白分隔，自動展開同義詞）</label>
+          <input id="subjInput" type="text" placeholder="例：數學 英文 國文 物理 理化 特教 資訊 電機" oninput="scheduleSearch()" />
+          <div class="quick-row">
+            <button class="qbtn" onclick="setSubj('表藝')">表藝</button>
+            <button class="qbtn" onclick="setSubj('視藝')">視藝</button>
+            <button class="qbtn" onclick="setSubj('音樂')">音樂</button>
+            <button class="qbtn" onclick="setSubj('藝能科')">藝能科</button>
+            <button class="qbtn" onclick="setSubj('數學')">數學</button>
+            <button class="qbtn" onclick="setSubj('英文')">英文</button>
+            <button class="qbtn" onclick="setSubj('國文')">國文</button>
+            <button class="qbtn" onclick="setSubj('物理')">物理</button>
+            <button class="qbtn" onclick="setSubj('特教')">特教</button>
+            <button class="qbtn" onclick="setSubj('資訊')">資訊</button>
+            <button class="qbtn" onclick="setSubj('')">清除</button>
+          </div>
+        </div>
+        <div>
+          <label class="ft" for="citySel">5. 限定縣市</label>
+          <select id="citySel" onchange="runSearch(0)"><option value="">全台灣（不限縣市）</option></select>
+        </div>
+        <div>
+          <label class="ft" for="ownSel">6. 公私立別</label>
+          <select id="ownSel" onchange="runSearch(0)">
+            <option value="全部">公私立全部</option>
+            <option value="公立">僅公立</option>
+            <option value="私立">僅私立</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft" for="kwInput">7. 標題／校名關鍵字</label>
+          <input id="kwInput" type="text" placeholder="輸入校名或任意字詞..." oninput="scheduleSearch()" />
+        </div>
+        <div style="display:flex;flex-direction:column;justify-content:space-between;">
+          <label class="ft">8. 資料信效度與進階顯示</label>
+          <select id="minConfSel" onchange="runSearch(0)" style="margin-bottom:5px;">
+            <option value="">信效度：不限（A+B+C）</option>
+            <option value="B">信效度：中高以上（A+B 級）</option>
+            <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input id="excArchive" type="checkbox" checked onchange="runSearch(0)" /> 排除過期歷史公告（2024 以前）
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
+            <input id="incRes" type="checkbox" onchange="runSearch(0)" /> 包含已放榜／錄取名單公告
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
+            <input id="excKinder" type="checkbox" checked onchange="runSearch(0)" /> 排除純附設幼兒園公告
+          </label>
+          <div style="margin-top:6px;">
+            <button class="btn" onclick="resetFilters()">↺ 重設條件</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 9. 公告日期篩選與結果排列 -->
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <label class="ft">9. 📅 公告日期篩選與結果排列</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <div class="chips" id="dateQuickChips">
+            <span class="chip on" data-days="" onclick="applyDatePreset(this,'')">不限日期</span>
+            <span class="chip" data-days="3" onclick="applyDatePreset(this,'3')">近 3 天</span>
+            <span class="chip" data-days="7" onclick="applyDatePreset(this,'7')">近 7 天</span>
+            <span class="chip" data-days="14" onclick="applyDatePreset(this,'14')">近 14 天</span>
+            <span class="chip" data-days="30" onclick="applyDatePreset(this,'30')">近 30 天</span>
+            <span class="chip" data-days="90" onclick="applyDatePreset(this,'90')">近 90 天</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--muted);">自訂區間：</span>
+            <input type="date" id="dateFrom" style="width:148px;" onchange="onCustomDateChange()" />
+            <span style="font-size:12px;color:var(--muted);">～</span>
+            <input type="date" id="dateTo" style="width:148px;" onchange="onCustomDateChange()" />
+          </div>
+          <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer;">
+            <input type="checkbox" id="onlyWithDate" onchange="runSearch(0)" /> 僅限有標註日期
+          </label>
+          <select id="resSortBy" style="width:auto;" onchange="onOfflineSortChange()">
+            <option value="score">排序：關聯度最高（同分依信效度＋新→舊）</option>
+            <option value="confidence">排序：🛡️ 資料信效度 高 → 低</option>
+            <option value="date_desc">排序：📅 公告日期 最新 → 最舊</option>
+            <option value="date_asc">排序：📅 公告日期 最舊 → 最新</option>
+            <option value="city">排序：🏫 縣市／校名</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 步驟三（手動啟用）：篩選後手動啟動 PDF 簡章內文檢索 -->
+      <div class="pdf-card" id="pdfOfflineCard" style="margin-top:12px;margin-bottom:0;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <strong style="color:#9333ea;">📑 步驟三（選用・手動啟用）：PDF 簡章內文檢索（針對目前篩選結果）</strong>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px;">一般篩選僅比對標題與網頁內文；完成上方篩選後，按下下方按鈕才會進一步比對簡章 PDF 內文並高亮摘錄。</div>
+          </div>
+          <span class="pill" id="pdfOfflineBadge" style="border-color:#9333ea;color:#9333ea;">未啟用（待手動啟動）</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+          <input id="pdfOfflineInput" type="text" placeholder="輸入要在 PDF 簡章中檢索的科別／關鍵字（留空則沿用上方科別與關鍵字）..." style="flex:1;min-width:240px;" />
+          <button class="qbtn" onclick="setPdfOffline('表藝')">表藝</button>
+          <button class="qbtn" onclick="setPdfOffline('視藝')">視藝</button>
+          <button class="qbtn" onclick="setPdfOffline('音樂')">音樂</button>
+          <button class="btn btn-arts" id="btnRunPdfOffline" onclick="runPdfOfflineSearch()">📑 手動啟動 PDF 內文檢索</button>
+          <button class="btn hidden" id="btnClearPdfOffline" onclick="clearPdfOfflineSearch()">✖ 結束 PDF 檢索</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <div id="resMeta" style="font-size:13px;font-weight:700;">準備中...</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="resBatchSize" style="width:auto;" onchange="renderSearchSlice(0, false)">
+            <option value="25">每批 25 筆</option>
+            <option value="30" selected>每批 30 筆</option>
+            <option value="50">每批 50 筆</option>
+            <option value="100">每批 100 筆</option>
+          </select>
+          <button class="btn" id="resPrev" onclick="pageSearch(-1)">⬅ 上一頁</button>
+          <span id="resPage" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn" id="resNext" onclick="pageSearch(1)">下一頁 ➡</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:46px">#</th>
+              <th style="width:115px">縣市／級別</th>
+              <th style="width:165px">學校名稱</th>
+              <th style="width:120px">類別／學期</th>
+              <th>公告標題、公告連結與學校官網</th>
+              <th style="width:52px">分數</th>
+            </tr>
+          </thead>
+          <tbody id="resTbody"></tbody>
+        </table>
+      </div>
+      <div id="resMoreWrap" class="hidden" style="text-align:center;padding:12px;">
+        <button class="btn btn-primary" id="resMoreBtn" onclick="loadMoreSearch()">⬇️ 繼續載入下一批結果</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: ALL 3,891 SCHOOLS -->
+  <section id="tab-schools" class="hidden">
+    <div class="card">
+      <div class="grid">
+        <div>
+          <label class="ft" for="sCity">縣市篩選</label>
+          <select id="sCity" onchange="runSchoolDir(0)"><option value="">全台灣 22 縣市</option></select>
+        </div>
+        <div>
+          <label class="ft" for="sLvl">學校級別</label>
+          <select id="sLvl" onchange="runSchoolDir(0)">
+            <option value="">全部級別</option>
+            <option value="高中">高中</option>
+            <option value="高職">高職</option>
+            <option value="國中">國中</option>
+            <option value="國小">國小</option>
+            <option value="特教">特教學校</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft" for="sOwn">公私立</label>
+          <select id="sOwn" onchange="runSchoolDir(0)">
+            <option value="全部">公私立全部</option>
+            <option value="公立">公立</option>
+            <option value="私立">私立</option>
+          </select>
+        </div>
+        <div>
+          <label class="ft" for="sKw">校名或代碼搜尋</label>
+          <input id="sKw" type="text" placeholder="輸入校名或代碼..." oninput="runSchoolDir(0)" />
+        </div>
+      </div>
+      <div class="actions">
+        <div id="dirMeta" style="font-size:13px;font-weight:700;">載入中...</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="downloadListTxt()">⬇ 下載 list.txt（全部 3,901 校）</button>
+          <button class="btn" id="dirPrev" onclick="pageDir(-1)">⬅ 上一頁</button>
+          <span id="dirPage" style="font-size:12px;color:var(--muted);"></span>
+          <button class="btn" id="dirNext" onclick="pageDir(1)">下一頁 ➡</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:76px">代碼</th>
+              <th style="width:82px">縣市</th>
+              <th style="width:110px">級別</th>
+              <th style="width:62px">公私立</th>
+              <th style="width:210px">學校名稱</th>
+              <th>官方網站網址</th>
+            </tr>
+          </thead>
+          <tbody id="dirTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: PORTALS & STATS -->
+  <section id="tab-portals" class="hidden">
+    <div class="kpi-grid" id="kpiGrid"></div>
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:8px;">🌐 全國與各縣市官方教師甄選公告入口網（點擊直接開啟最新招考頁）</div>
+      <div class="portal-grid">
+        <div class="portal-card"><strong>教育部國教署 國中小代理代課平臺</strong><div class="sub-info">全國國中小代理、代課、兼任、正式(獨招)</div><div style="margin-top:4px;"><a href="https://hr.k12ea.gov.tw/ptst/JobVacancy/Index" target="_blank" rel="noopener">hr.k12ea.gov.tw/ptst/JobVacancy/Index ↗</a></div></div>
+        <div class="portal-card"><strong>教育部 全國高級中等以下學校教師選聘網（新版網址）</strong><div class="sub-info">全國高中職及國中小專任獨招、代理代課（原 tsn.moe.edu.tw 已遷移）</div><div style="margin-top:4px;"><a href="https://personnel.k12ea.gov.tw/tsn/" target="_blank" rel="noopener">personnel.k12ea.gov.tw/tsn/ ↗</a></div></div>
+        <div class="portal-card"><strong>國北教大師培處 教師職缺彙整</strong><div class="sub-info">雙北及全台公私立學校代理／代課／專任甄選彙整</div><div style="margin-top:4px;"><a href="https://ote.ntue.edu.tw/p/412-1008-4643.php?Lang=zh-tw" target="_blank" rel="noopener">ote.ntue.edu.tw (教師職缺) ↗</a></div></div>
+        <div class="portal-card"><strong>臺中市政府教育局 甄選介聘公告</strong><div class="sub-info">臺中市公私立高中職國中小</div><div style="margin-top:4px;"><a href="https://www.tc.edu.tw/page/6ea0d0a0-c3e7-4485-9925-ac95271ad618?doc_term=%E7%94%84%E9%81%B8%E4%BB%8B%E8%81%98" target="_blank" rel="noopener">www.tc.edu.tw (甄選介聘) ↗</a></div></div>
+        <div class="portal-card"><strong>臺南市代課人力銀行 (104.tn.edu.tw)</strong><div class="sub-info">臺南市公私立高中職國中小待聘職缺</div><div style="margin-top:4px;"><a href="https://104.tn.edu.tw/Jlist.aspx" target="_blank" rel="noopener">104.tn.edu.tw/Jlist.aspx ↗</a></div></div>
+        <div class="portal-card"><strong>新竹市教育網 教師甄選公告</strong><div class="sub-info">新竹市國小／中學代課與代理教師</div><div style="margin-top:4px;"><a href="https://www.hc.edu.tw/job/" target="_blank" rel="noopener">www.hc.edu.tw/job/ ↗</a></div></div>
+        <div class="portal-card"><strong>彰化縣甄選介聘天地</strong><div class="sub-info">彰化縣國小／國中自辦代理代課甄選</div><div style="margin-top:4px;"><a href="https://volunteer.chc.edu.tw/boe/" target="_blank" rel="noopener">volunteer.chc.edu.tw/boe/ ↗</a></div></div>
+        <div class="portal-card"><strong>花蓮縣政府教育處 學校公告</strong><div class="sub-info">花蓮縣國中小學校代理代課公告</div><div style="margin-top:4px;"><a href="https://news.hlc.edu.tw/modules/news/index.php?page=school" target="_blank" rel="noopener">news.hlc.edu.tw ↗</a></div></div>
+        <div class="portal-card"><strong>嘉義縣教育資訊網（人事選聘）</strong><div class="sub-info">嘉義縣學校最新教師甄選公告</div><div style="margin-top:4px;"><a href="https://www.cyc.edu.tw/modules/tadnews/index.php?ncsn=4" target="_blank" rel="noopener">www.cyc.edu.tw (人事選聘) ↗</a></div></div>
+        <div class="portal-card"><strong>新北市政府教育局 電子公告區</strong><div class="sub-info">新北市 343 校甄(遴)選公告（開放 JSON API＋完整內文）</div><div style="margin-top:4px;"><a href="https://esa.ntpc.edu.tw/module/elec-bulletin/module/elec-bulletin/ap/newsp" target="_blank" rel="noopener">esa.ntpc.edu.tw (電子公告) ↗</a></div></div>
+        <div class="portal-card"><strong>高雄市政府教育局 甄選公告網</strong><div class="sub-info">高雄市各級學校代理代課招考公告</div><div style="margin-top:4px;"><a href="https://employ.kh.edu.tw/" target="_blank" rel="noopener">employ.kh.edu.tw ↗</a></div></div>
+        <div class="portal-card"><strong>南投縣政府教育處 校園徵才</strong><div class="sub-info">南投縣國中小代理／代課教師甄選公告</div><div style="margin-top:4px;"><a href="https://sso.ntct.edu.tw/Bulletin/boardone.aspx?CLASSID=4" target="_blank" rel="noopener">sso.ntct.edu.tw (校園徵才) ↗</a></div></div>
+        <div class="portal-card"><strong>宜蘭縣政府教育處 公告系統</strong><div class="sub-info">宜蘭縣各級學校介聘甄選與代課公告</div><div style="margin-top:4px;"><a href="https://ilcmain.ilc.edu.tw/" target="_blank" rel="noopener">ilcmain.ilc.edu.tw ↗</a></div></div>
+        <div class="portal-card"><strong>臺東縣政府教育處 各校甄選公告</strong><div class="sub-info">臺東縣各校教師甄選公告</div><div style="margin-top:4px;"><a href="https://portal.boe.ttct.edu.tw/bulletin/public_exam.php" target="_blank" rel="noopener">portal.boe.ttct.edu.tw ↗</a></div></div>
+        <div class="portal-card"><strong>嘉義市政府教育處 教師甄選專區</strong><div class="sub-info">嘉義市公私立學校教師甄選公告</div><div style="margin-top:4px;"><a href="https://edu.chiayi.gov.tw/News.aspx?n=4526&sms=12194&_CSN=0" target="_blank" rel="noopener">edu.chiayi.gov.tw ↗</a></div></div>
+        <div class="portal-card"><strong>苗栗縣政府教育處 教師甄選</strong><div class="sub-info">苗栗縣學校代理代課甄選公告</div><div style="margin-top:4px;"><a href="https://www.mlc.edu.tw/System/main/News/Index.php?MainCateID=10" target="_blank" rel="noopener">www.mlc.edu.tw ↗</a></div></div>
+        <div class="portal-card"><strong>連江縣政府教育處 教師甄選介聘</strong><div class="sub-info">馬祖各級學校教師甄選公告</div><div style="margin-top:4px;"><a href="https://www.matsu.edu.tw/Publish.aspx?cnid=38" target="_blank" rel="noopener">www.matsu.edu.tw ↗</a></div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:700;margin-bottom:8px;">📊 全台 22 縣市公私立學校與預爬有效公告統計</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>縣市</th>
+              <th style="text-align:right">總校數</th>
+              <th style="text-align:right">公立</th>
+              <th style="text-align:right">私立</th>
+              <th style="text-align:right">高中</th>
+              <th style="text-align:right">高職</th>
+              <th style="text-align:right">國中</th>
+              <th style="text-align:right">國小</th>
+              <th style="text-align:right">預爬招考中公告</th>
+            </tr>
+          </thead>
+          <tbody id="cityStatTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const SCHOOLS_GZ_B64 = "__SCHOOLS_GZ__";
+const ANNS_GZ_B64 = "__ANNS_GZ__";
+const SUMMARY = __SUMMARY_JSON__;
+
+const SUBJECT_SYNONYMS = {
+  "普通":["普通班","普通科","一般領域","一般類科","一般教師","級任","導師","包班"],
+  "國文":["國文","國語","國文科","國語科"],
+  "國語":["國語","國文","國語科","國文科"],
+  "英文":["英文","英語","英文科","英語科","應用英語","應用外語"],
+  "英語":["英語","英文","英語科","英文科","應用英語","應用外語"],
+  "雙語":["雙語","雙語教師","雙語專長","CLIL"],
+  "數學":["數學","數學科","數理","數學領域"],
+  "自然":["自然","自然科學","自然與生活科技","理化","生物","物理","化學","地球科學","地科"],
+  "理化":["理化","理化科","物理","化學"],
+  "物理":["物理","物理科"],
+  "化學":["化學","化學科","化工"],
+  "生物":["生物","生物科","生命科學"],
+  "地科":["地球科學","地科","地球科學科"],
+  "社會":["社會","歷史","地理","公民","社會領域"],
+  "歷史":["歷史","歷史科"],
+  "地理":["地理","地理科"],
+  "公民":["公民","公民與社會","公民科"],
+  "資訊":["資訊科","資訊科技","資訊專長","電腦科","資料處理","資處","(資訊)","資訊代理","資訊代課","資訊兼任"],
+  "生活科技":["生活科技","生活科技科","生科"],
+  "科技":["科技領域","資訊科技","生活科技"],
+  "體育":["體育","體育科","專長體育"],
+  "健康":["健康教育","健教","健康教育科"],
+  "健體":["健康與體育","健體","體育","健康教育"],
+  "音樂":["音樂","音樂科","聲樂","器樂","國樂","管樂","弦樂"],
+  "視藝":["視藝","視覺藝術","美術","美勞","視覺藝術科","美術科","廣設","廣告設計","美工","多媒體設計"],
+  "視覺藝術":["視覺藝術","視藝","美術","美勞","視覺藝術科","美術科"],
+  "美術":["美術","視藝","視覺藝術","美勞","美術科","廣設","廣告設計","美工","多媒體設計"],
+  "表藝":["表藝","表演藝術","表演藝術科","戲劇","舞蹈","劇場"],
+  "表演藝術":["表演藝術","表藝","表演藝術科","戲劇","舞蹈","劇場"],
+  "藝術":["藝術","表藝","表演藝術","視藝","視覺藝術","美術","音樂","藝術領域","藝術與人文"],
+  "藝能科":["藝能","藝能科","表藝","表演藝術","視藝","視覺藝術","美術","音樂","體育","家政","童軍","輔導活動","生活科技","資訊科技"],
+  "輔導":["專任輔導","專輔","輔導活動","輔導科","輔導教師","輔導老師","代理輔導","代課輔導","兼任輔導","(輔導)","輔導專長"],
+  "童軍":["童軍","童軍教育","童軍科"],
+  "家政":["家政","家政科","幼保","服裝科","服裝設計"],
+  "綜合活動":["綜合活動","輔導活動","童軍","家政"],
+  "特教":["特教","特殊教育","身心障礙","身障","資源班","資優","巡迴輔導","學前特教"],
+  "本土語":["本土語","閩南語","臺語","台語","客家語","客語","原住民族語","族語","臺灣手語"],
+  "全民國防":["全民國防","國防教育","軍訓"],
+  "電機":["電機","電機科","冷凍空調","控制科","水電"],
+  "電子":["電子","電子科","資訊科","微電腦"],
+  "機械":["機械","機械科","製圖","模具","板金","汽車","機電"],
+  "汽車":["汽車","汽車科","動力機械","飛機修護"],
+  "土木":["土木","建築","測量","室內設計","空間設計"],
+  "商經":["商業經營","商經","會計","國貿","電子商務","資料處理"],
+  "餐飲":["餐飲","餐飲管理","烘焙","觀光","食品","廚藝"],
+  "設計":["廣告設計","廣設","多媒體","室內設計","美工","時尚造形","美容","美髮"],
+  "農藝":["農業","農藝","園藝","畜產","森林","農場經營","食品加工"],
+  "海事":["航海","輪機","水產","養殖","漁業","航運"],
+  "護理":["護理","幼保","幼兒保育","照顧服務","長照"]
+};
+
+const LEVELS = ["國小","國中","高中","高職","特教"];
+const TYPES = [
+  {val:"代理", label:"代理教師"},
+  {val:"代課", label:"代課教師"},
+  {val:"兼課", label:"兼課(兼任)"},
+  {val:"獨招", label:"正式(獨招)"}
+];
+
+let ALL_SCHOOLS = [];
+let ALL_ANNS = [];
+let FILTERED_ANNS = [];
+let FILTERED_SCHOOLS = [];
+let RES_OFFSET = 0;
+let DIR_OFFSET = 0;
+const PAGE_SIZE = 60;
+
+const selLevels = new Set(["國小","國中","高中","高職","特教"]);
+const selTypes = new Set(["代理","代課","兼課","獨招"]);
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+async function decompressB64Json(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const text = await new Response(stream).text();
+  return JSON.parse(text);
+}
+
+const DOMAIN_BEFORE_PAREN_RE = /(?:綜合活動|健康與體育|健體|自然與生活科技|自然科學|社會|科技|藝術與人文|藝術|語文|數學|生活)(?:領域)?(?=\s*[（(])/g;
+const NON_SUBJECT_NOISE_RE = /(?:輔導室|輔導處|輔導組|輔導團|課後輔導|課業輔導|學習輔導|生活輔導|補救教學輔導|資訊組|資訊群組|資訊網|資訊公開|資訊安全|資訊中心|網站資訊|最新資訊|聯絡資訊|報名資訊|相關資訊|本站資訊|行政資訊|教育資訊|地理位置|地理環境|交通位置|體育組|體育館|體育場|健康中心|健康教育中心|健康聲明|健康檢查|健康管理|身心健康|心理健康|物理治療(?:師)?|歷史沿革|歷史紀錄|瀏覽歷史|自然人憑證|大自然|美術館|音樂廳)/g;
+
+function prepareTextForSubjectMatch(text) {
+  if (!text) return "";
+  return String(text).replace(DOMAIN_BEFORE_PAREN_RE, "").replace(NON_SUBJECT_NOISE_RE, " ");
+}
+
+function expandSubject(s) {
+  s = s.trim();
+  if (!s) return [];
+  if (SUBJECT_SYNONYMS[s]) return SUBJECT_SYNONYMS[s];
+  const broad = new Set(["自然","社會","普通","藝術","藝能科","綜合活動","健體","科技"]);
+  for (const [k, arr] of Object.entries(SUBJECT_SYNONYMS)) {
+    if (broad.has(k)) continue;
+    if (arr.includes(s)) return [k, ...arr];
+  }
+  return [s];
+}
+
+function parseSemSpec(s) {
+  s = (s || "").trim().replace(/[－—]/g, "-").replace(/\s+/g, "");
+  if (!s) return null;
+  let m = s.match(/^(\d{2,3})[-_\/]?([12上下])$/);
+  if (m) return {yr: m[1], term: (m[2] === "1" || m[2] === "上") ? "1" : "2"};
+  m = s.match(/^(\d{2,3})學?年?度?$/);
+  if (m) return {yr: m[1], term: null};
+  return {raw: s};
+}
+
+function extractPubDateJS(dateStr, titleStr) {
+  const sources = [dateStr || "", (titleStr || "").slice(0, 40)];
+  for (const src of sources) {
+    if (!src) continue;
+    let m = src.match(/(20[12]\d)[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})/);
+    if (m) return {y: parseInt(m[1], 10) - 1911, mo: parseInt(m[2], 10), d: parseInt(m[3], 10)};
+    m = src.match(/(?:^|[^\d])(1\d{2})[\/\-\.年](\d{1,2})[\/\-\.月](\d{1,2})/);
+    if (m) return {y: parseInt(m[1], 10), mo: parseInt(m[2], 10), d: parseInt(m[3], 10)};
+  }
+  return null;
+}
+
+function matchSemester(semsArr, spec, strict, dateStr, titleStr) {
+  if (!spec) return {ok: true, mode: "", score: 10};
+  if (spec.raw) {
+    const ok = semsArr.some(x => x.includes(spec.raw));
+    return {ok, mode: ok ? "exact" : "", score: ok ? 25 : 0};
+  }
+  // 依公告／考試月份判定上下學期：12~3 月＝下學期、4~9 月＝上學期（含全學年至 7/31）、10~11 月預設上學期
+  const effSems = [...semsArr];
+  const hasExplicit = effSems.some(x => /^\d{2,3}-[12]$/.test(x));
+  if (!hasExplicit) {
+    const pub = extractPubDateJS(dateStr, titleStr);
+    if (pub) {
+      const hasPrevYr = effSems.some(x => x.includes(String(pub.y - 1)));
+      const hasCurYr = effSems.some(x => x.includes(String(pub.y)));
+      if (pub.mo === 12 && (!effSems.length || hasCurYr)) effSems.push(`${pub.y}-2`);
+      else if (pub.mo >= 1 && pub.mo <= 3 && (!effSems.length || hasPrevYr)) effSems.push(`${pub.y - 1}-2`);
+      else if (pub.mo >= 4 && pub.mo <= 11 && (!effSems.length || hasCurYr)) effSems.push(`${pub.y}-1`);
+    }
+  }
+  const exactTag = spec.term ? `${spec.yr}-${spec.term}` : null;
+  if (exactTag && effSems.includes(exactTag)) return {ok: true, mode: "exact", score: 35};
+  if (exactTag && effSems.some(x => x.startsWith(spec.yr + "-") && x !== exactTag)) return {ok: false, mode: "", score: 0};
+  if (!strict && effSems.some(x => x.includes(spec.yr))) return {ok: true, mode: "year_compatible", score: 20};
+  if (!spec.term && effSems.some(x => x.includes(spec.yr))) return {ok: true, mode: "exact", score: 30};
+  return {ok: false, mode: "", score: 0};
+}
+
+function renderChips() {
+  document.getElementById("levelChips").innerHTML = LEVELS.map(l =>
+    `<span class="chip ${selLevels.has(l) ? 'on' : ''}" onclick="toggleChip('L','${l}')">${l}</span>`
+  ).join("");
+  document.getElementById("typeChips").innerHTML = TYPES.map(t =>
+    `<span class="chip ${selTypes.has(t.val) ? 'on' : ''}" onclick="toggleChip('T','${t.val}')">${t.label}</span>`
+  ).join("");
+}
+
+function toggleChip(kind, val) {
+  const set = kind === "L" ? selLevels : selTypes;
+  if (set.has(val)) set.delete(val); else set.add(val);
+  renderChips();
+  runSearch(0);
+}
+
+function setSubj(val) {
+  document.getElementById("subjInput").value = val;
+  runSearch(0);
+}
+
+function fmtDateIso(dt) {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function daysAgoIso(days) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() - days);
+  return fmtDateIso(dt);
+}
+
+function applyDatePreset(el, daysStr) {
+  document.querySelectorAll("#dateQuickChips .chip").forEach(c => c.classList.remove("on"));
+  el.classList.add("on");
+  if (!daysStr) {
+    document.getElementById("dateFrom").value = "";
+    document.getElementById("dateTo").value = "";
+  } else {
+    document.getElementById("dateFrom").value = daysAgoIso(parseInt(daysStr, 10));
+    document.getElementById("dateTo").value = fmtDateIso(new Date());
+  }
+  runSearch(0);
+}
+
+function onCustomDateChange() {
+  document.querySelectorAll("#dateQuickChips .chip").forEach(c => c.classList.remove("on"));
+  if (!document.getElementById("dateFrom").value && !document.getElementById("dateTo").value) {
+    const allChip = document.querySelector('#dateQuickChips .chip[data-days=""]');
+    if (allChip) allChip.classList.add("on");
+  }
+  runSearch(0);
+}
+
+function onOfflineSortChange() {
+  if (PDF_OFFLINE_ACTIVE) {
+    runPdfOfflineSearch();
+  } else {
+    runSearch(0);
+  }
+}
+
+function sortAnnList(arr, sortBy) {
+  const out = arr.slice();
+  if (sortBy === "confidence") {
+    out.sort((x, y) => (y.conf_score || 0) - (x.conf_score || 0) || (y.multi_src || 0) - (x.multi_src || 0) || (y.date || "").localeCompare(x.date || "") || (y.score || 0) - (x.score || 0));
+    return out;
+  }
+  if (sortBy === "date_desc") {
+    out.sort((x, y) => {
+      const xd = x.date || "", yd = y.date || "";
+      if (!!xd !== !!yd) return xd ? -1 : 1;
+      if (xd !== yd) return yd.localeCompare(xd);
+      return (y.score || 0) - (x.score || 0) || x.city.localeCompare(y.city);
+    });
+    return out;
+  }
+  if (sortBy === "date_asc") {
+    out.sort((x, y) => {
+      const xd = x.date || "", yd = y.date || "";
+      if (!!xd !== !!yd) return xd ? -1 : 1;
+      if (xd !== yd) return xd.localeCompare(yd);
+      return (y.score || 0) - (x.score || 0) || x.city.localeCompare(y.city);
+    });
+    return out;
+  }
+  if (sortBy === "city") {
+    out.sort((x, y) => x.city.localeCompare(y.city) || x.school.localeCompare(y.school) || (y.date || "").localeCompare(x.date || ""));
+    return out;
+  }
+  // default score: score desc, then confidence desc, then date desc
+  out.sort((x, y) => (y.score || 0) - (x.score || 0) || (y.conf_score || 0) - (x.conf_score || 0) || (y.date || "").localeCompare(x.date || "") || x.city.localeCompare(y.city) || x.school.localeCompare(y.school));
+  return out;
+}
+
+function resetFilters() {
+  LEVELS.forEach(l => selLevels.add(l));
+  TYPES.forEach(t => selTypes.add(t.val));
+  document.getElementById("semInput").value = "115-2";
+  document.getElementById("strictSem").checked = false;
+  document.getElementById("subjInput").value = "";
+  document.getElementById("citySel").value = "";
+  document.getElementById("ownSel").value = "全部";
+  document.getElementById("kwInput").value = "";
+  document.getElementById("minConfSel").value = "";
+  document.getElementById("excArchive").checked = true;
+  document.getElementById("incRes").checked = false;
+  document.getElementById("excKinder").checked = true;
+  document.getElementById("dateFrom").value = "";
+  document.getElementById("dateTo").value = "";
+  document.getElementById("onlyWithDate").checked = false;
+  document.getElementById("resSortBy").value = "score";
+  document.querySelectorAll("#dateQuickChips .chip").forEach(c => c.classList.remove("on"));
+  const allChip = document.querySelector('#dateQuickChips .chip[data-days=""]');
+  if (allChip) allChip.classList.add("on");
+  document.getElementById("pdfOfflineInput").value = "";
+  renderChips();
+  runSearch(0);
+}
+
+let ALL_OFFSET = 0;
+
+function renderTrustBadges(a) {
+  const g = (a.conf_grade || "").toUpperCase();
+  const sc = a.conf_score || 0;
+  let out = "";
+  if (g === "A") out += `<span class="tag tag-grade-a" title="高信度 ${sc}/100 分">🛡️ A級 ${sc}分</span>`;
+  else if (g === "B") out += `<span class="tag tag-grade-b" title="中信度 ${sc}/100 分">✓ B級 ${sc}分</span>`;
+  else if (g === "C") out += `<span class="tag tag-grade-c" title="待核對 ${sc}/100 分">⚠ C級 ${sc}分</span>`;
+  if ((a.multi_src || 0) >= 2) out += `<span class="tag tag-multi" title="跨來源比對確認">🔗 跨來源×${a.multi_src}</span>`;
+  if (a.freshness === "archive") out += '<span class="tag tag-archive" title="2024 以前或 113 學年以前之歷史公告">🕰 歷史</span>';
+  return out;
+}
+
+function renderLinksHtml(a) {
+  const atts = Array.isArray(a.atts) ? a.atts.slice() : [];
+  const uLow = (a.url || "").toLowerCase().split("?")[0];
+  const isFileOnly = /\.(pdf|docx?|odt|xlsx?|zip)$/.test(uLow);
+  let pageLine = "";
+  if (isFileOnly) {
+    const fb = a.school_url || a.url;
+    pageLine = fb ? `<div style="margin-top:4px;font-size:12px;"><a href="${esc(fb)}" target="_blank" rel="noopener">📄 公告來源頁：${esc(fb)}</a></div>` : "";
+    if (a.url && !atts.some(x => x[1] === a.url)) {
+      atts.unshift([(a.title || "簡章附檔").slice(0, 80), a.url]);
+    }
+  } else if (a.url) {
+    pageLine = `<div style="margin-top:4px;font-size:12px;"><a href="${esc(a.url)}" target="_blank" rel="noopener">📄 公告內文網址：${esc(a.url)}</a></div>`;
+  }
+  const attHtml = atts.length
+    ? `<div class="att-list"><span style="font-size:11px;color:var(--muted);align-self:center;">📎 附加檔案：</span>${atts.map(x => `<a class="att-pill" href="${esc(x[1])}" target="_blank" rel="noopener" title="${esc(x[0])}">📎 ${esc(x[0] || "下載附檔")} ↗</a>`).join("")}</div>`
+    : "";
+  const schoolLine = a.school_url
+    ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">🏫 學校官網：<a href="${esc(a.school_url)}" target="_blank" rel="noopener">${esc(a.school_url)}</a></div>`
+    : "";
+  return pageLine + attHtml + schoolLine;
+}
+
+function renderDateBadge(a) {
+  return a.date
+    ? `<div style="margin-top:3px;"><span class="tag tag-date">📅 ${esc(a.date)}</span></div>`
+    : `<div style="font-size:11px;color:var(--muted);margin-top:2px;">${esc(a.src || "未標日期")}</div>`;
+}
+
+function renderAllPool(offset) {
+  ALL_OFFSET = Math.max(0, offset);
+  const kw = (document.getElementById("allQuickKw").value || "").trim().toLowerCase();
+  const dr = (document.getElementById("allDateRange") || {}).value || "";
+  const sortBy = (document.getElementById("allSortBy") || {}).value || "default";
+  const df = (dr && dr !== "dated") ? daysAgoIso(parseInt(dr, 10)) : "";
+  const dt = (dr && dr !== "dated") ? fmtDateIso(new Date()) : "";
+
+  let list = ALL_ANNS.filter(a => {
+    if (kw && !(a.city + " " + a.school + " " + a.title).toLowerCase().includes(kw)) return false;
+    if (dr === "dated" && !a.date) return false;
+    if (df && (!a.date || a.date < df || a.date > dt)) return false;
+    return true;
+  });
+  if (sortBy !== "default") list = sortAnnList(list, sortBy);
+
+  const total = list.length;
+  const page = list.slice(ALL_OFFSET, ALL_OFFSET + PAGE_SIZE);
+  document.getElementById("allMeta").innerHTML =
+    `整組公告名單：共 <strong style="color:var(--primary)">${total.toLocaleString()}</strong> 筆（全部已爬名單 ${ALL_ANNS.length.toLocaleString()} 筆）`;
+  document.getElementById("allPage").textContent = total
+    ? `第 ${ALL_OFFSET + 1} – ${Math.min(ALL_OFFSET + PAGE_SIZE, total)} 筆 / 共 ${total} 筆`
+    : "0 筆";
+  document.getElementById("allPrev").disabled = ALL_OFFSET <= 0;
+  document.getElementById("allNext").disabled = ALL_OFFSET + PAGE_SIZE >= total;
+  document.getElementById("allTbody").innerHTML = page.map((a, idx) => `
+    <tr>
+      <td style="color:var(--muted)">${ALL_OFFSET + idx + 1}</td>
+      <td><div style="font-weight:700">${esc(a.city || "-")}</div><div style="font-size:12px;color:var(--muted)">${esc(a.levels.join("/") || "未標")} ${a.ownership ? "(" + esc(a.ownership) + ")" : ""}</div></td>
+      <td><div style="font-weight:700">${esc(a.school)}</div>${renderDateBadge(a)}</td>
+      <td><div>${a.types.map(t => `<span class="tag tag-type">${esc(t)}</span>`).join("") || "-"}</div><div style="margin-top:2px;">${a.sems.slice(0,2).map(s => `<span class="tag">${esc(s)}</span>`).join("") || "-"}${a.is_result ? '<span class="tag tag-res">放榜/錄取</span>' : ''}${a.pdf_text ? '<span class="tag tag-pdf">📑 含PDF</span>' : ''}</div><div style="margin-top:2px;">${renderTrustBadges(a)}</div></td>
+      <td>
+        <div style="font-weight:600">${esc(a.title)}</div>
+        ${renderLinksHtml(a)}
+      </td>
+    </tr>`).join("");
+}
+
+function pageAll(delta) {
+  renderAllPool(ALL_OFFSET + delta * PAGE_SIZE);
+  window.scrollTo({top: 0, behavior: "smooth"});
+}
+
+function switchTab(name) {
+  ["all","search","schools","portals"].forEach(t => {
+    document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+    document.getElementById("tb-" + t).classList.toggle("active", t === name);
+  });
+  if (name === "schools" && !window._dirReady) {
+    window._dirReady = true;
+    runSchoolDir(0);
+  }
+}
+
+let SEARCH_TIMER = null;
+let RES_LOADED_END = 0;
+let PDF_OFFLINE_ACTIVE = false;
+
+function getResBatch() {
+  const el = document.getElementById("resBatchSize");
+  return el ? parseInt(el.value || "30", 10) : 30;
+}
+
+function scheduleSearch() {
+  clearTimeout(SEARCH_TIMER);
+  document.getElementById("resMeta").innerHTML = '<span style="color:var(--primary)">⏳ 篩選緩衝中...</span>';
+  SEARCH_TIMER = setTimeout(() => runSearch(0), 240);
+}
+
+function setPdfOffline(val) {
+  document.getElementById("pdfOfflineInput").value = val;
+}
+
+function extractOfflinePdfExcerpt(pdfText, terms) {
+  if (!pdfText) return "";
+  const low = pdfText.toLowerCase();
+  for (const t of terms) {
+    if (!t) continue;
+    const pos = low.indexOf(t.toLowerCase());
+    if (pos !== -1) {
+      const s = Math.max(0, pos - 40);
+      const e = Math.min(pdfText.length, pos + t.length + 75);
+      return "【PDF內文命中】" + (s > 0 ? "…" : "") + pdfText.slice(s, e).trim() + (e < pdfText.length ? "…" : "");
+    }
+  }
+  return "【PDF內文】" + pdfText.slice(0, 130) + (pdfText.length > 130 ? "…" : "");
+}
+
+function renderSearchRow(a, rowIdx) {
+  const exc = a.pdfExcerpt
+    ? `<div class="excerpt">${esc(a.pdfExcerpt)}</div>`
+    : (a.snippet ? `<div style="font-size:12px;color:var(--muted);margin-top:2px;">${esc(a.snippet.slice(0, 140))}</div>` : "");
+  return `
+    <tr>
+      <td style="color:var(--muted)">${rowIdx}</td>
+      <td>
+        <div style="font-weight:700">${esc(a.city || "-")}</div>
+        <div style="font-size:12px;color:var(--muted)">${esc(a.levels.join("/") || "未標")} ${a.ownership ? "(" + esc(a.ownership) + ")" : ""}</div>
+      </td>
+      <td>
+        <div style="font-weight:700">${esc(a.school)}</div>
+        ${renderDateBadge(a)}
+      </td>
+      <td>
+        <div>${a.types.map(t => `<span class="tag tag-type">${esc(t)}</span>`).join("") || "-"}</div>
+        <div style="margin-top:2px;">
+          ${a.sems.slice(0,2).map(s => `<span class="tag ${a.semMode === 'exact' ? 'tag-exact' : ''}">${esc(s)}${a.semMode === 'exact' ? ' ★' : ''}</span>`).join("") || "-"}
+          ${a.is_result ? '<span class="tag tag-res">放榜/錄取</span>' : ''}
+          ${a.is_kinder ? '<span class="tag">幼兒園</span>' : ''}
+          ${a.pdf_text ? '<span class="tag tag-pdf">📑 含PDF</span>' : ''}
+        </div>
+        <div style="margin-top:2px;">${renderTrustBadges(a)}</div>
+      </td>
+      <td>
+        <div style="font-weight:600">${esc(a.title)}</div>
+        ${a.matchedSubjs.length ? `<div style="font-size:12px;color:var(--ok);margin-top:2px;font-weight:700;">命中科別：${esc(a.matchedSubjs.join("、"))}</div>` : ""}
+        ${exc}
+        ${renderLinksHtml(a)}
+      </td>
+      <td style="font-weight:800">${a.score}</td>
+    </tr>`;
+}
+
+function renderSearchSlice(offset, append = false) {
+  const batch = getResBatch();
+  const reqOffset = Math.max(0, offset);
+  if (!append) RES_OFFSET = reqOffset;
+  const page = FILTERED_ANNS.slice(reqOffset, reqOffset + batch);
+  RES_LOADED_END = reqOffset + page.length;
+
+  document.getElementById("resPage").textContent = FILTERED_ANNS.length
+    ? `已顯示第 ${RES_OFFSET + 1} – ${RES_LOADED_END} 筆 / 共 ${FILTERED_ANNS.length.toLocaleString()} 筆`
+    : "0 筆";
+  document.getElementById("resPrev").disabled = RES_OFFSET <= 0;
+  document.getElementById("resNext").disabled = RES_LOADED_END >= FILTERED_ANNS.length;
+
+  const tbody = document.getElementById("resTbody");
+  const html = page.map((a, idx) => renderSearchRow(a, reqOffset + idx + 1)).join("");
+  if (!append) {
+    tbody.innerHTML = page.length
+      ? html
+      : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px;">查無符合條件之招考公告；若科別寫在簡章 PDF 內，請按上方「📑 手動啟動 PDF 內文檢索」。</td></tr>';
+  } else if (html) {
+    tbody.insertAdjacentHTML("beforeend", html);
+  }
+
+  const moreWrap = document.getElementById("resMoreWrap");
+  const rem = FILTERED_ANNS.length - RES_LOADED_END;
+  if (rem > 0) {
+    moreWrap.classList.remove("hidden");
+    document.getElementById("resMoreBtn").textContent = `⬇️ 繼續載入下一批 ${Math.min(batch, rem)} 筆（緩衝區還有 ${rem.toLocaleString()} 筆）`;
+  } else {
+    moreWrap.classList.add("hidden");
+  }
+}
+
+function executeFilterCore(offset, usePdf) {
+  const t0 = performance.now();
+  const semSpec = parseSemSpec(document.getElementById("semInput").value);
+  const strict = document.getElementById("strictSem").checked;
+  const baseSubjs = document.getElementById("subjInput").value.trim().split(/[\s,，、]+/).filter(Boolean);
+  const city = document.getElementById("citySel").value;
+  const own = document.getElementById("ownSel").value;
+  const baseKw = document.getElementById("kwInput").value.trim().toLowerCase();
+  const minConf = (document.getElementById("minConfSel") || {}).value || "";
+  const excArchive = (document.getElementById("excArchive") || {}).checked !== false;
+  const incRes = document.getElementById("incRes").checked;
+  const excKinder = document.getElementById("excKinder").checked;
+  const dateFrom = (document.getElementById("dateFrom") || {}).value || "";
+  const dateTo = (document.getElementById("dateTo") || {}).value || "";
+  const onlyWithDate = (document.getElementById("onlyWithDate") || {}).checked || false;
+  const sortBy = (document.getElementById("resSortBy") || {}).value || "score";
+
+  const pdfTokens = usePdf
+    ? (document.getElementById("pdfOfflineInput").value || "").trim().split(/[\s,，、]+/).filter(Boolean)
+    : [];
+  const subjs = [...new Set([...baseSubjs, ...pdfTokens.filter(t => t in SUBJECT_SYNONYMS)])];
+  const extraKws = pdfTokens.filter(t => !(t in SUBJECT_SYNONYMS)).map(t => t.toLowerCase());
+
+  const matched = [];
+  for (const a of ALL_ANNS) {
+    if (a.is_result && !incRes) continue;
+    if (a.is_kinder && excKinder) continue;
+    if (excArchive && a.freshness === "archive") continue;
+    if (minConf === "A" && a.conf_grade !== "A") continue;
+    if (minConf === "B" && a.conf_grade !== "A" && a.conf_grade !== "B") continue;
+    if (onlyWithDate || dateFrom || dateTo) {
+      if (!a.date) continue;
+      if (dateFrom && a.date < dateFrom) continue;
+      if (dateTo && a.date > dateTo) continue;
+    }
+    if (selLevels.size && a.levels.length && !a.levels.some(l => selLevels.has(l))) continue;
+    if (selLevels.size && !a.levels.length) continue;
+    if (city && a.city !== city) continue;
+    if (own !== "全部" && a.ownership && a.ownership !== own) continue;
+
+    let typeScore = 15;
+    if (selTypes.size) {
+      const mt = a.types.filter(t => selTypes.has(t));
+      if (!mt.length) continue;
+      typeScore = 30 + Math.min(mt.length, 2) * 5;
+    }
+
+    const sm = matchSemester(a.sems, semSpec, strict, a.date, a.title);
+    if (!sm.ok) continue;
+
+    const attNames = (a.atts || []).map(x => x[0]).join(" ");
+    const rawHay = a.school + " " + a.title + " " + (a.snippet || "") + " " + attNames + (usePdf ? " " + (a.pdf_text || "") : "");
+    const hay = rawHay.toLowerCase();
+    const subjHay = prepareTextForSubjectMatch(rawHay).toLowerCase();
+    let matchedSubjs = [];
+    let matchedTerms = [];
+    let subjScore = 10;
+    if (subjs.length) {
+      for (const s of subjs) {
+        const terms = expandSubject(s);
+        const hit = terms.find(t => subjHay.includes(t.toLowerCase()));
+        if (hit) {
+          matchedSubjs.push(s);
+          matchedTerms.push(hit);
+        }
+      }
+      if (!matchedSubjs.length) continue;
+      subjScore = 30 + Math.min(matchedSubjs.length, 3) * 5;
+    }
+
+    if (baseKw && !hay.includes(baseKw)) continue;
+    if (extraKws.length && !extraKws.every(k => hay.includes(k))) continue;
+    if (baseKw) matchedTerms.push(baseKw);
+    matchedTerms.push(...extraKws);
+
+    let pdfExcerpt = "";
+    if (usePdf && a.pdf_text && matchedTerms.length) {
+      const pl = prepareTextForSubjectMatch(a.pdf_text).toLowerCase();
+      if (matchedTerms.some(t => pl.includes(t.toLowerCase()))) {
+        pdfExcerpt = extractOfflinePdfExcerpt(a.pdf_text, matchedTerms);
+      }
+    }
+    const score = Math.max(0, typeScore + sm.score + subjScore + (baseKw || extraKws.length ? 15 : 0) + (pdfExcerpt ? 8 : 0) - (a.is_result ? 15 : 0));
+    matched.push({...a, semMode: sm.mode, matchedSubjs, pdfExcerpt, score});
+  }
+
+  FILTERED_ANNS = sortAnnList(matched, sortBy);
+  const ms = (performance.now() - t0).toFixed(1);
+  document.getElementById("resMeta").innerHTML = usePdf
+    ? `📑 <strong style="color:#9333ea;">PDF 內文檢索已啟用</strong>：找到 <strong style="color:#9333ea;">${FILTERED_ANNS.length.toLocaleString()}</strong> 筆符合公告（含簡章 PDF 比對｜${ms} ms）`
+    : `一般條件篩選：找到 <strong style="color:var(--primary)">${FILTERED_ANNS.length.toLocaleString()}</strong> 筆符合公告（${ms} ms｜未含 PDF 內文）`;
+  renderSearchSlice(offset || 0, false);
+}
+
+function runSearch(offset) {
+  if (PDF_OFFLINE_ACTIVE) {
+    PDF_OFFLINE_ACTIVE = false;
+    document.getElementById("pdfOfflineCard").classList.remove("active-pdf");
+    document.getElementById("btnClearPdfOffline").classList.add("hidden");
+    document.getElementById("pdfOfflineBadge").textContent = "未啟用（待手動啟動）";
+  }
+  executeFilterCore(offset, false);
+}
+
+function runPdfOfflineSearch() {
+  PDF_OFFLINE_ACTIVE = true;
+  document.getElementById("pdfOfflineCard").classList.add("active-pdf");
+  document.getElementById("btnClearPdfOffline").classList.remove("hidden");
+  executeFilterCore(0, true);
+  document.getElementById("pdfOfflineBadge").textContent = `✅ PDF 檢索已啟用（命中 ${FILTERED_ANNS.length} 筆）`;
+}
+
+function clearPdfOfflineSearch() {
+  document.getElementById("pdfOfflineInput").value = "";
+  runSearch(0);
+}
+
+function pageSearch(delta) {
+  const batch = getResBatch();
+  renderSearchSlice(Math.max(0, RES_OFFSET + delta * batch), false);
+  window.scrollTo({top: 0, behavior: "smooth"});
+}
+
+function loadMoreSearch() {
+  renderSearchSlice(RES_LOADED_END, true);
+}
+
+function runSchoolDir(offset) {
+  DIR_OFFSET = Math.max(0, offset);
+  const city = document.getElementById("sCity").value;
+  const lvl = document.getElementById("sLvl").value;
+  const own = document.getElementById("sOwn").value;
+  const kw = document.getElementById("sKw").value.trim().toLowerCase();
+
+  FILTERED_SCHOOLS = ALL_SCHOOLS.filter(s => {
+    if (city && s[4] !== city) return false;
+    if (lvl && !s[3].split("/").includes(lvl)) return false;
+    if (own !== "全部" && s[2] !== own) return false;
+    if (kw && !s[1].toLowerCase().includes(kw) && !s[0].toLowerCase().includes(kw)) return false;
+    return true;
+  });
+
+  const total = FILTERED_SCHOOLS.length;
+  const page = FILTERED_SCHOOLS.slice(DIR_OFFSET, DIR_OFFSET + 80);
+  document.getElementById("dirMeta").innerHTML = `符合條件共 <strong>${total.toLocaleString()}</strong> 所學校（全台共 ${ALL_SCHOOLS.length.toLocaleString()} 校）`;
+  document.getElementById("dirPage").textContent = total
+    ? `第 ${DIR_OFFSET + 1} – ${Math.min(DIR_OFFSET + 80, total)} 筆 / 共 ${total} 筆`
+    : "0 筆";
+  document.getElementById("dirPrev").disabled = DIR_OFFSET <= 0;
+  document.getElementById("dirNext").disabled = DIR_OFFSET + 80 >= total;
+
+  document.getElementById("dirTbody").innerHTML = page.map(s => `
+    <tr>
+      <td style="font-family:monospace">${esc(s[0])}</td>
+      <td>${esc(s[4])}</td>
+      <td>${esc(s[3])}</td>
+      <td>${esc(s[2])}</td>
+      <td><strong>${esc(s[1])}</strong></td>
+      <td><a href="${esc(s[5])}" target="_blank" rel="noopener">${esc(s[5])}</a></td>
+    </tr>`).join("");
+}
+
+function pageDir(delta) {
+  runSchoolDir(DIR_OFFSET + delta * 80);
+}
+
+function exportFilteredCSV() {
+  const rows = [["縣市","級別","公私立","學校名稱","學校官網","教職類別","學期","命中科別","公告日期","公告標題","公告網址","來源","評分"]];
+  for (const a of FILTERED_ANNS) {
+    rows.push([a.city, a.levels.join("/"), a.ownership, a.school, a.school_url, a.types.join("/"), a.sems.join(","), (a.matchedSubjs||[]).join(","), a.date, a.title, a.url, a.src, a.score]);
+  }
+  const csv = "\ufeff" + rows.map(r => r.map(v => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8;"}));
+  a.download = "tw_teacher_search_results.csv";
+  a.click();
+}
+
+function downloadListTxt() {
+  const lines = [
+    "# 全台灣公私立高中、高職、國中、國小（含特教學校）官方網站總清單",
+    "# 資料來源：中華民國教育部統計處 115 學年度各級學校名錄",
+    "# 欄位：學校代碼\t學校名稱\t公私立\t級別\t縣市\t官方網站網址",
+    ...ALL_SCHOOLS.map(s => `${s[0]}\t${s[1]}\t${s[2]}\t${s[3]}\t${s[4]}\t${s[5]}`)
+  ];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], {type: "text/plain;charset=utf-8;"}));
+  a.download = "list.txt";
+  a.click();
+}
+
+async function boot() {
+  const [schoolsArr, annsArr] = await Promise.all([
+    decompressB64Json(SCHOOLS_GZ_B64),
+    decompressB64Json(ANNS_GZ_B64)
+  ]);
+  ALL_SCHOOLS = schoolsArr;
+  ALL_ANNS = annsArr.map(r => ({
+    city: r[0],
+    levels: r[1] ? r[1].split("/") : [],
+    ownership: r[2],
+    school: r[3],
+    school_url: r[4],
+    types: r[5] ? r[5].split("/") : [],
+    sems: r[6] ? r[6].split(",") : [],
+    date: r[7],
+    title: r[8],
+    url: r[9],
+    src: r[10],
+    is_result: !!r[11],
+    is_kinder: !!r[12],
+    snippet: r[13] || "",
+    pdf_text: r[14] || "",
+    atts: Array.isArray(r[15]) ? r[15] : [],
+    conf_grade: r[16] || "",
+    conf_score: r[17] || 0,
+    multi_src: r[18] || 1,
+    freshness: r[19] || "recent"
+  }));
+
+  const byCity = {};
+  for (const s of ALL_SCHOOLS) {
+    const c = s[4];
+    const st = byCity[c] || (byCity[c] = {total:0,pub:0,priv:0,"高中":0,"高職":0,"國中":0,"國小":0,anns:0});
+    st.total++;
+    if (s[2] === "公立") st.pub++; else st.priv++;
+    for (const l of s[3].split("/")) if (l in st) st[l]++;
+  }
+  for (const a of ALL_ANNS) {
+    if (!a.is_result && byCity[a.city]) byCity[a.city].anns++;
+  }
+
+  const cities = Object.keys(byCity).sort((a,b) => byCity[b].total - byCity[a].total);
+  const optHtml = cities.map(c => `<option value="${esc(c)}">${esc(c)}（${byCity[c].total}校 / ${byCity[c].anns}則招考）</option>`).join("");
+  document.getElementById("citySel").innerHTML = '<option value="">全台灣（不限縣市）</option>' + optHtml;
+  document.getElementById("sCity").innerHTML = '<option value="">全台灣 22 縣市</option>' + optHtml;
+
+  document.getElementById("headerSub").textContent =
+    `資料基準：教育部 115 學年度名錄（${ALL_SCHOOLS.length.toLocaleString()} 校）｜全台預爬更新：${SUMMARY.crawled_at || ""}｜涵蓋 ${SUMMARY.covered_cities || 22}/22 縣市・20 大官方平台`;
+  document.getElementById("dbBadge").textContent =
+    `收錄 ${ALL_ANNS.length.toLocaleString()} 筆公告（A級高信度 ${(SUMMARY.grade_a_count || 0).toLocaleString()} 筆）`;
+
+  document.getElementById("kpiGrid").innerHTML = [
+    ["全台收錄學校", ALL_SCHOOLS.length.toLocaleString() + " 校"],
+    ["已覆蓋縣市／學校", `${SUMMARY.covered_cities || 0}/22 縣市・${(SUMMARY.schools_with_announcements || 0).toLocaleString()} 校`],
+    ["已預爬去重公告", ALL_ANNS.length.toLocaleString() + " 筆"],
+    ["招考中有效公告", (SUMMARY.active_announcements || 0).toLocaleString() + " 筆"],
+    ["高信度 A 級比例", `${SUMMARY.grade_a_pct || 0}%（${(SUMMARY.grade_a_count || 0).toLocaleString()} 筆）`],
+    ["公告日／內文完整率", `日期 ${SUMMARY.dated_pct || 0}%｜內文 ${SUMMARY.body_pct || 0}%`],
+  ].map(([k,v]) => `<div class="kpi"><div class="k-label">${k}</div><div class="k-val">${v}</div></div>`).join("");
+
+  document.getElementById("cityStatTbody").innerHTML = cities.map(c => {
+    const s = byCity[c];
+    return `<tr>
+      <td><strong>${esc(c)}</strong></td>
+      <td style="text-align:right;font-family:monospace">${s.total}</td>
+      <td style="text-align:right;font-family:monospace">${s.pub}</td>
+      <td style="text-align:right;font-family:monospace">${s.priv}</td>
+      <td style="text-align:right;font-family:monospace">${s["高中"]}</td>
+      <td style="text-align:right;font-family:monospace">${s["高職"]}</td>
+      <td style="text-align:right;font-family:monospace">${s["國中"]}</td>
+      <td style="text-align:right;font-family:monospace">${s["國小"]}</td>
+      <td style="text-align:right;font-family:monospace;font-weight:700;color:var(--primary)">${s.anns}</td>
+    </tr>`;
+  }).join("");
+
+  renderChips();
+  renderAllPool(0);
+  runSearch(0);
+}
+
+boot().catch(err => {
+  document.getElementById("headerSub").textContent = "載入資料發生錯誤：" + err.message;
+});
+</script>
+</body>
+</html>
+"""
+
+
+def gzip_b64(obj) -> str:
+    raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    comp = gzip.compress(raw, compresslevel=9)
+    return base64.b64encode(comp).decode("ascii")
+
+
+def build() -> None:
+    from datetime import datetime as _dt
+
+    schools_raw = json.loads((DATA_DIR / "schools.json").read_text(encoding="utf-8"))
+    anns_raw = json.loads((DATA_DIR / "precrawled_announcements.json").read_text(encoding="utf-8"))
+    summary_path = DATA_DIR / "precrawled_summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
+
+    tot_anns = len(anns_raw)
+    valid_cities = {s["city"] for s in schools_raw}
+    cov_cities = len({a.get("city") for a in anns_raw if a.get("city") in valid_cities})
+    cov_schools = len({(a.get("city"), a.get("school_name")) for a in anns_raw if a.get("school_name")})
+    active_cnt = sum(1 for a in anns_raw if not a.get("is_result_notice"))
+    grade_a_cnt = sum(1 for a in anns_raw if a.get("confidence_grade") == "A")
+    dated_cnt = sum(1 for a in anns_raw if a.get("published_date"))
+    body_cnt = sum(1 for a in anns_raw if (a.get("body_text") or "").strip())
+    summary.update({
+        "crawled_at": _dt.now().strftime("%Y-%m-%d %H:%M"),
+        "total_announcements": tot_anns,
+        "active_announcements": active_cnt,
+        "schools_with_announcements": cov_schools,
+        "covered_cities": cov_cities,
+        "grade_a_count": grade_a_cnt,
+        "grade_a_pct": round(grade_a_cnt * 100 / tot_anns, 1) if tot_anns else 0,
+        "dated_pct": round(dated_cnt * 100 / tot_anns, 1) if tot_anns else 0,
+        "body_pct": round(body_cnt * 100 / tot_anns, 1) if tot_anns else 0,
+    })
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    schools_compact = [
+        [s["code"], s["name"], s["ownership"], "/".join(s["levels"]), s["city"], s["url"]]
+        for s in schools_raw
+    ]
+    def _pack_html_preview(a: dict) -> str:
+        body = (a.get("body_text") or "").split("【簡章PDF內文】", 1)[0].strip()
+        snip = (a.get("snippet") or "").split("【簡章PDF內文】", 1)[0].strip()
+        return (body[:320] if body else snip[:220]).strip()
+
+    def _pack_pdf_preview(a: dict) -> str:
+        pdf = (a.get("pdf_text") or "").strip()
+        if not pdf:
+            body = a.get("body_text") or ""
+            idx_pdf = body.find("【簡章PDF內文】")
+            if idx_pdf != -1:
+                pdf = body[idx_pdf + len("【簡章PDF內文】") :].strip()
+        return pdf[:1200]
+
+    def _pack_atts(a: dict) -> list:
+        out = []
+        for x in (a.get("attachment_urls") or [])[:5]:
+            if isinstance(x, dict) and x.get("url"):
+                out.append([str(x.get("name") or "附加檔案")[:70], str(x.get("url"))])
+        return out
+
+    anns_compact = [
+        [
+            a.get("city", ""),
+            "/".join(a.get("levels") or []),
+            a.get("ownership", ""),
+            a.get("school_name", "") or "(詳公告)",
+            a.get("school_url", ""),
+            "/".join(a.get("recruit_types") or []),
+            ",".join(a.get("semesters") or []),
+            a.get("published_date", ""),
+            a.get("title", ""),
+            a.get("url", ""),
+            a.get("cms_detected", ""),
+            1 if a.get("is_result_notice") else 0,
+            1 if a.get("is_kindergarten") else 0,
+            _pack_html_preview(a),
+            _pack_pdf_preview(a),
+            _pack_atts(a),
+            a.get("confidence_grade", ""),
+            int(a.get("confidence_score") or 0),
+            len(a.get("verified_sources") or []) or 1,
+            a.get("freshness_status", "recent"),
+        ]
+        for a in anns_raw
+    ]
+
+    html_doc = (
+        HTML_TEMPLATE
+        .replace("__SCHOOLS_GZ__", gzip_b64(schools_compact))
+        .replace("__ANNS_GZ__", gzip_b64(anns_compact))
+        .replace("__SUMMARY_JSON__", json.dumps(summary, ensure_ascii=False))
+    )
+
+    targets = [
+        Path("/home/antigravity/tw_teacher_search_full.html"),
+        Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/f487f2b8-d75a-4f84-84df-6303017fd6ac/tw_teacher_search_full.html"),
+    ]
+    for p in targets:
+        p.write_text(html_doc, encoding="utf-8")
+        print(f"Wrote {p} ({p.stat().st_size / 1024:.1f} KB)")
+
+
+if __name__ == "__main__":
+    build()

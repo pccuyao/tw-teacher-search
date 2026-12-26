@@ -1,0 +1,84 @@
+name: Update Teacher Recruitment Data
+
+on:
+  schedule:
+    # 台灣時間 (UTC+8) 每天 07:30、13:30、19:30 自動執行增量更新
+    - cron: "30 23,5,11 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "掃描模式 (incremental / full / export-only)"
+        required: false
+        default: "incremental"
+        type: choice
+        options:
+          - incremental
+          - full
+          - export-only
+      cities:
+        description: "限定縣市（留空＝全台，逗號分隔）"
+        required: false
+        default: ""
+      max_schools:
+        description: "校網掃描上限（0=僅官方平台）"
+        required: false
+        default: "160"
+      max_bodies:
+        description: "新公告內文補抓上限"
+        required: false
+        default: "150"
+      note:
+        description: "本次更新備註"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-teacher-data
+  cancel-in-progress: false
+
+jobs:
+  crawl-and-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run cloud incremental update & export
+        env:
+          INPUT_MODE: ${{ github.event.inputs.mode || 'incremental' }}
+          INPUT_CITIES: ${{ github.event.inputs.cities || '' }}
+          INPUT_MAX_SCHOOLS: ${{ github.event.inputs.max_schools || '160' }}
+          INPUT_MAX_BODIES: ${{ github.event.inputs.max_bodies || '150' }}
+          INPUT_NOTE: ${{ github.event.inputs.note || '' }}
+        run: |
+          python3 cloud_update.py \
+            --mode "$INPUT_MODE" \
+            --cities "$INPUT_CITIES" \
+            --max-schools "$INPUT_MAX_SCHOOLS" \
+            --max-bodies "$INPUT_MAX_BODIES" \
+            --note "$INPUT_NOTE"
+
+      - name: Commit & push updated cloud dataset
+        run: |
+          git config user.name "tw-teacher-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/precrawled_announcements.json data/scan_state.json cloud_site/data/
+          if git diff --cached --quiet; then
+            echo "No dataset changes to commit."
+            exit 0
+          fi
+          git commit -m "data: automated cloud update ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          git push
