@@ -125,19 +125,18 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端即時公開版 v5.4）</h1>
-      <div class="sub-info" id="headerSub">正在連線載入最新雲端教甄資料庫（自動偵測後台即時更新）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（線上即時檢視版 v5.5）</h1>
+      <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（由台灣本機即時監視推播・每 60 秒自動偵測更新）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge"><span class="dot-live"></span> 載入中...</span>
       <button class="btn" id="btnCheckUpdate" onclick="manualCheckUpdate()">🔄 檢查更新</button>
       <button class="btn btn-primary" onclick="exportFilteredCSV()">📥 匯出 CSV</button>
-      <a class="btn-admin" href="./admin.html" title="管理員後台：手動／排程更新雲端資料">🔐 管理員後台</a>
     </div>
   </header>
 
   <div id="liveUpdateBanner" class="live-banner hidden">
-    <div id="liveUpdateMsg">🆕 後台已發布最新教甄資料！</div>
+    <div id="liveUpdateMsg">🆕 已收到最新教甄資料推播！</div>
     <div style="display:flex;gap:8px;align-items:center;">
       <button class="btn-white" onclick="applyLiveReload()">🔄 立即載入最新資料</button>
       <button class="btn-white" style="background:rgba(255,255,255,0.2);color:#fff;" onclick="document.getElementById('liveUpdateBanner').classList.add('hidden')">稍後</button>
@@ -1258,7 +1257,7 @@ async function pollForLiveUpdate(silent = true) {
     const newHash = latest.data_hash || String(latest.updated_epoch || "");
     if (newHash && CURRENT_HASH && newHash !== CURRENT_HASH) {
       PENDING_META = latest;
-      const msg = `🆕 後台已於 ${latest.crawled_at || "剛剛"} 發布最新資料（共 ${(latest.total_announcements || 0).toLocaleString()} 筆${latest.update_note ? "｜" + latest.update_note : ""}）`;
+      const msg = `🆕 已於 ${latest.crawled_at || "剛剛"} 收到最新推播資料（共 ${(latest.total_announcements || 0).toLocaleString()} 筆${latest.update_note ? "｜" + latest.update_note : ""}）`;
       document.getElementById("liveUpdateMsg").textContent = msg;
       document.getElementById("liveUpdateBanner").classList.remove("hidden");
       return true;

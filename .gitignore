@@ -16,3 +16,4 @@ macos_bundle/
 scratch/
 tmp_*
 test_*
+data/cloud_sync.json

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.4</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.5</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -98,7 +98,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.4</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.5</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描（HTTP 304＋頁面指紋略過未變動校網）與定時自動追蹤</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -631,6 +631,7 @@
               <th>🆕 新增</th>
               <th>✏️ 更新</th>
               <th>🔔 符合提醒</th>
+              <th>🔔 Webhook ／ ☁️ 雲端推播</th>
             </tr>
           </thead>
           <tbody id="tkRunsBody"></tbody>
@@ -657,36 +658,50 @@
 
     <div class="card" style="border-color:var(--primary);">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-        <strong>☁️ 雲端公開網站一鍵同步發布（將本機台灣 IP 完整資料同步給線上訪客）</strong>
-        <div style="display:flex;gap:8px;">
-          <a class="btn" href="/cloud/" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px;">🌐 預覽雲端公開站</a>
-          <a class="btn" href="/cloud/admin.html" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px;">🔐 預覽雲端後台</a>
+        <strong>☁️ 本機監視 → GitHub 公開檢視網站自動推播（與本機 Webhook 完全獨立運作）</strong>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span class="pill" id="clTokenBadge" style="font-size:11px;">⚪ 尚未設定金鑰</span>
+          <a class="btn" id="clPublicLink" href="https://pccuyao.github.io/tw-teacher-search/" target="_blank" rel="noopener" style="text-decoration:none;padding:4px 10px;font-size:12px;">🌐 開啟線上公開檢視站 ↗</a>
+          <a class="btn" href="/cloud/" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px;">👁️ 本機預覽</a>
         </div>
       </div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-        在本機爬完最新職缺後，點擊下方按鈕即可自動壓縮為 ~640 KB 並發布到您的 GitHub Pages / Cloudflare Pages 公開網站；線上訪客 60 秒內會自動看到「🆕 後台已更新最新資料」提示。
+        線上 GitHub Pages 為純檢視端（不含後台）；設定一次後會安全存於本機 <code>data/cloud_sync.json</code>（絕不上傳公開）。只要本機開啟定時監視或全面爬取，最新資料就會自動同步推播到線上網站，且本機 Webhook 通知維持完全獨立運作！
       </div>
       <div class="grid">
         <div>
           <label class="ft">GitHub 倉庫（帳號/倉庫名稱）</label>
-          <input type="text" id="clRepo" placeholder="例：myname/tw-teacher-search" />
+          <input type="text" id="clRepo" value="pccuyao/tw-teacher-search" placeholder="例：pccuyao/tw-teacher-search" />
         </div>
         <div>
           <label class="ft">分支名稱</label>
           <input type="text" id="clBranch" value="main" />
         </div>
         <div>
-          <label class="ft">GitHub Token（僅存於本機瀏覽器）</label>
-          <input type="password" id="clToken" placeholder="github_pat_... 或 ghp_..." />
+          <label class="ft">GitHub Token（僅存於本機磁碟，留空則沿用已存金鑰）</label>
+          <input type="password" id="clToken" placeholder="貼上 github_pat_...（已存時可留空）" />
         </div>
         <div>
-          <label class="ft">本次更新說明</label>
-          <input type="text" id="clNote" placeholder="例：台灣本機 IP 同步最新 115-2 全台缺額" />
+          <label class="ft">手動推送備註（選填）</label>
+          <input type="text" id="clNote" placeholder="例：本機台灣 IP 即時同步最新 115-2 缺額" />
         </div>
       </div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="clAutoWatch" /> ⚡ <strong>定時／手動增量監視有新變動時，自動推送最新資料至 GitHub 公開站</strong>
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="clAutoFull" /> 🌐 全面爬取完成時自動推送至 GitHub 公開站
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--muted);">
+          <input type="checkbox" id="clPushUnchanged" /> 本輪無新變動時也強制更新線上時間戳
+        </label>
+      </div>
       <div class="actions">
-        <button class="btn btn-primary" id="clPublishBtn" onclick="cloudPublishNow()">☁️ 一鍵發布至雲端公開網站</button>
+        <button class="btn" style="background:var(--ok);color:#fff;border-color:var(--ok);" onclick="cloudSaveConfig()">💾 儲存自動推播設定</button>
+        <button class="btn btn-primary" id="clPublishBtn" onclick="cloudPublishNow()">☁️ 立即推送最新資料至 GitHub</button>
         <button class="btn" onclick="cloudExportLocal()">📦 僅匯出本機 cloud_site/data</button>
+        <button class="btn" onclick="cloudClearToken()">🚪 清除已存金鑰</button>
         <span id="clStatusMsg" style="font-size:12px;color:var(--muted);"></span>
       </div>
     </div>
@@ -1686,7 +1701,11 @@ async function loadTrackerHistory() {
   }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:26px;">目前尚無新變動公告。點擊上方「⚡ 立即執行一次增量掃描」或啟動「▶️ 定時自動追蹤」，系統只會回報相對於基準庫新增或更新的招考資訊。</td></tr>';
 
   // 2. 歷次掃描效率紀錄
-  document.getElementById('tkRunsBody').innerHTML = d.runs.length ? d.runs.map(r => `<tr>
+  document.getElementById('tkRunsBody').innerHTML = d.runs.length ? d.runs.map(r => {
+    const pushParts = [];
+    if (r.webhook_status) pushParts.push(`<span class="tag">${esc(r.webhook_status)}</span>`);
+    if (r.cloud_push_status) pushParts.push(`<span class="tag tag-grade-a">${esc(r.cloud_push_status)}</span>`);
+    return `<tr>
     <td style="font-family:monospace;font-size:12px;">${esc(r.finished_at || r.started_at)}</td>
     <td><span class="tag">${r.trigger === 'scheduled' ? '⏱️ 定時排程' : '⚡ 手動增量'}</span></td>
     <td>${r.duration_sec}s</td>
@@ -1698,7 +1717,9 @@ async function loadTrackerHistory() {
     <td class="ok"><strong>${r.new_count}</strong></td>
     <td class="warn"><strong>${r.updated_count}</strong></td>
     <td style="color:var(--arts);font-weight:700;">${r.alert_matched_count}</td>
-  </tr>`).join('') : '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:20px;">尚無增量掃描紀錄。</td></tr>';
+    <td style="font-size:11px;">${pushParts.join(' ') || '<span style="color:var(--muted);">-</span>'}</td>
+  </tr>`;
+  }).join('') : '<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:20px;">尚無增量掃描紀錄。</td></tr>';
 
   // 3. 已記憶校網指紋端點
   document.getElementById('tkSitesBody').innerHTML = d.sites.length ? d.sites.map(s => `<tr>
@@ -1712,15 +1733,92 @@ async function loadTrackerHistory() {
   </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">尚未建立個別校網指紋（執行一次全面爬取或增量掃描後，系統將自動記憶各校有效公告端點與 ETag／指紋）。</td></tr>';
 }
 
-// ---------- 雲端公開網站一鍵同步發布 (v5.4) ----------
-const CL_LS_KEY = 'tw_teacher_admin_cfg_v1';
-function loadCloudPublishCfg() {
+// ---------- 本機監視 → GitHub 公開檢視網站自動推播 (v5.5，與 Webhook 完全獨立) ----------
+function applyCloudConfigUI(c) {
+  if (!c) return;
+  if (c.repo) document.getElementById('clRepo').value = c.repo;
+  if (c.branch) document.getElementById('clBranch').value = c.branch;
+  document.getElementById('clAutoWatch').checked = !!c.auto_publish_on_watch;
+  document.getElementById('clAutoFull').checked = !!c.auto_publish_on_full_crawl;
+  document.getElementById('clPushUnchanged').checked = !!c.push_even_if_unchanged;
+  const badge = document.getElementById('clTokenBadge');
+  if (c.has_token) {
+    badge.textContent = `🟢 已儲存金鑰 (${c.token_hint || 'OK'})`;
+    badge.style.borderColor = 'var(--ok)';
+    badge.style.color = 'var(--ok)';
+  } else {
+    badge.textContent = '⚪ 尚未設定金鑰';
+    badge.style.borderColor = '';
+    badge.style.color = '';
+  }
+  if (c.public_url) {
+    document.getElementById('clPublicLink').href = c.public_url;
+  }
+  if (c.last_push_at && c.last_push_msg) {
+    document.getElementById('clStatusMsg').textContent =
+      `${c.last_push_ok ? '✅' : '⚠️'} 上次推播（${c.last_push_at}）：${c.last_push_msg}`;
+  }
+}
+
+async function loadCloudPublishCfg() {
   try {
-    const c = JSON.parse(localStorage.getItem(CL_LS_KEY) || '{}');
-    if (c.repo) document.getElementById('clRepo').value = c.repo;
-    if (c.branch) document.getElementById('clBranch').value = c.branch;
-    if (c.token) document.getElementById('clToken').value = c.token;
+    const r = await fetch('/api/cloud/config');
+    const d = await r.json();
+    if (r.ok && d.config) applyCloudConfigUI(d.config);
   } catch (_) {}
+}
+
+async function cloudSaveConfig() {
+  const msg = document.getElementById('clStatusMsg');
+  msg.textContent = '⏳ 正在儲存設定至本機 data/cloud_sync.json...';
+  try {
+    const payload = {
+      repo: document.getElementById('clRepo').value.trim(),
+      branch: document.getElementById('clBranch').value.trim() || 'main',
+      prefix: 'cloud_site/data',
+      token: document.getElementById('clToken').value.trim(),
+      auto_publish_on_watch: document.getElementById('clAutoWatch').checked,
+      auto_publish_on_full_crawl: document.getElementById('clAutoFull').checked,
+      push_even_if_unchanged: document.getElementById('clPushUnchanged').checked,
+    };
+    const r = await fetch('/api/cloud/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || '儲存失敗');
+    document.getElementById('clToken').value = '';
+    applyCloudConfigUI(d.config);
+    msg.textContent = d.config.has_token
+      ? '✅ 設定已儲存至本機（下次重開免重填；定時監視與 Webhook 各自獨立運作）'
+      : '✅ 設定已儲存（提醒：尚未填入 GitHub Token，暫無法推送至線上）';
+  } catch (e) {
+    msg.textContent = '❌ ' + e.message;
+  }
+}
+
+async function cloudClearToken() {
+  const msg = document.getElementById('clStatusMsg');
+  try {
+    const r = await fetch('/api/cloud/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        repo: document.getElementById('clRepo').value.trim(),
+        branch: document.getElementById('clBranch').value.trim() || 'main',
+        clear_token: true,
+        auto_publish_on_watch: false,
+        auto_publish_on_full_crawl: false,
+      }),
+    });
+    const d = await r.json();
+    if (r.ok && d.config) applyCloudConfigUI(d.config);
+    document.getElementById('clToken').value = '';
+    msg.textContent = '🚪 已清除本機儲存的 GitHub 金鑰並關閉自動推送。';
+  } catch (e) {
+    msg.textContent = '❌ ' + e.message;
+  }
 }
 
 async function cloudExportLocal() {
@@ -1744,13 +1842,8 @@ async function cloudPublishNow() {
   const branch = document.getElementById('clBranch').value.trim() || 'main';
   const token = document.getElementById('clToken').value.trim();
   const note = document.getElementById('clNote').value.trim();
-  if (!repo || !token) {
-    msg.textContent = '❌ 請先填入 GitHub 倉庫與 Token';
-    return;
-  }
-  localStorage.setItem(CL_LS_KEY, JSON.stringify({ repo, branch, token, prefix: 'cloud_site/data' }));
   btn.disabled = true;
-  msg.textContent = '⏳ 正在壓縮並原子提交至雲端倉庫...';
+  msg.textContent = '⏳ 正在壓縮並原子推送至 GitHub 公開檢視網站...';
   try {
     const r = await fetch('/api/cloud/publish', {
       method: 'POST',
@@ -1758,8 +1851,10 @@ async function cloudPublishNow() {
       body: JSON.stringify({ repo, branch, token, prefix: 'cloud_site/data', update_note: note }),
     });
     const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || '發布失敗');
-    msg.textContent = `✅ 發布成功！Commit ${d.commit_sha}（${d.meta.total_announcements} 筆，約 30~60 秒公開網站自動更新）`;
+    if (!r.ok) throw new Error(d.detail || '推送失敗');
+    document.getElementById('clToken').value = '';
+    if (d.config) applyCloudConfigUI(d.config);
+    msg.textContent = `✅ 推播成功！Commit ${d.commit_sha}（${d.meta.total_announcements} 筆，約 30~60 秒線上公開網站自動更新）`;
   } catch (e) {
     msg.textContent = '❌ ' + e.message;
   } finally {

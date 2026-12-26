@@ -68,6 +68,12 @@ from scraper.cms_adapters import crawl_school
 from scraper.http_engine import PoliteHttpEngine
 from scraper.models import Announcement, SearchQuery
 from scraper.portal_adapters import SchoolIndex, fetch_all_portals, reattribute_cross_school
+from cloud_publisher import (
+    load_cloud_config,
+    public_cloud_config,
+    publish_announcements_to_github,
+    save_cloud_config,
+)
 from scraper.school_loader import filter_schools, load_schools, prioritize_schools
 from teacher_search import (
     PRECRAWLED_PATH,
@@ -76,7 +82,7 @@ from teacher_search import (
     load_precrawled_announcements,
 )
 
-app = FastAPI(title="全台灣公私立教師甄選搜尋器 Web GUI v5.4", version="5.4.0")
+app = FastAPI(title="全台灣公私立教師甄選搜尋器 Web GUI v5.5", version="5.5.0")
 
 
 def _resolve_list_txt() -> Optional[Path]:
@@ -407,12 +413,28 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
         except Exception:
             pass
 
+        # 若已開啟「全面爬取完成自動推送至 GitHub 公開站」，獨立執行推播
+        cloud_note = ""
+        if not job.cancel_requested:
+            ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+            if ccfg.get("auto_publish_on_full_crawl") and ccfg.get("repo") and ccfg.get("token"):
+                job.phase = f"爬取完成，正在自動推送最新 {len(RAW_POOL)} 筆資料至 GitHub 公開檢視網站..."
+                ok_cp, msg_cp, _ = await publish_announcements_to_github(
+                    [a.to_dict() for a in RAW_POOL],
+                    update_note=f"本機全面爬取同步【{scope_desc}】（共 {len(RAW_POOL)} 筆公告）",
+                    updated_by="local-full-crawl",
+                    config_path=USER_DATA_DIR / "cloud_sync.json",
+                    data_dir=APP_DIR / "data",
+                    out_dir=APP_DIR / "cloud_site" / "data",
+                )
+                cloud_note = f"｜☁️ {'成功' if ok_cp else '失敗'}：{msg_cp}"
+
         LAST_FILTERED = list(RAW_POOL)
         job.status = "stopped" if job.cancel_requested else "done"
         job.phase = (
             f"已停止爬取【{scope_desc}】，共保留 {len(RAW_POOL)} 筆公告（可立即切至「條件篩選」分頁查詢）"
             if job.cancel_requested
-            else f"爬取完成【{scope_desc}】！共收集 {len(RAW_POOL)} 筆公告（含 {job.bodies_ok} 篇詳情內文），已建立基準指紋供後續增量追蹤。"
+            else f"爬取完成【{scope_desc}】！共收集 {len(RAW_POOL)} 筆公告（含 {job.bodies_ok} 篇詳情內文），已建立基準指紋供後續增量追蹤。{cloud_note}"
         )
     except Exception as exc:
         job.status = "error"
@@ -1225,12 +1247,39 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
             record_events=True,
         )
 
-        # 7. 若設定了 Webhook 且有符合追蹤條件的新公告，發送即時推播
+        # 7. 若設定了 Webhook 且有符合追蹤條件的新公告，發送即時推播（與雲端推送完全分開獨立運作）
         alert_events = [ev for ev in created_events if ev.get("matched_watch_filter")]
         webhook_status = ""
         if alert_events and cfg.get("webhook_url"):
-            ok_wh, wh_msg = await send_webhook_notification(str(cfg["webhook_url"]), alert_events)
-            webhook_status = f"Webhook {'成功' if ok_wh else '失敗'}({wh_msg})"
+            try:
+                ok_wh, wh_msg = await send_webhook_notification(str(cfg["webhook_url"]), alert_events)
+                webhook_status = f"Webhook {'成功' if ok_wh else '失敗'}({wh_msg})"
+            except Exception as wh_exc:
+                webhook_status = f"Webhook 失敗({type(wh_exc).__name__})"
+
+        # 8. 獨立執行「本機即時監視 → GitHub 公開檢視網站自動推播」（與 Webhook 完全互不干擾）
+        cloud_push_status = ""
+        ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+        if ccfg.get("auto_publish_on_watch") and ccfg.get("repo") and ccfg.get("token"):
+            should_push = bool(delta_items) or bool(ccfg.get("push_even_if_unchanged"))
+            if should_push:
+                TRACKER_RT.phase = f"增量掃描完成，正在同步最新 {len(RAW_POOL)} 筆資料至 GitHub 公開檢視站..."
+                note_cp = (
+                    f"本機即時監視推播（新增 {len(new_list)} 筆、更新 {len(updated_pairs)} 筆｜總計 {len(RAW_POOL)} 筆）"
+                    if delta_items
+                    else f"本機即時監視心跳同步（無新增變動｜總計 {len(RAW_POOL)} 筆）"
+                )
+                ok_cp, cp_msg, _ = await publish_announcements_to_github(
+                    [a.to_dict() for a in RAW_POOL],
+                    update_note=note_cp,
+                    updated_by=f"local-watch({trigger})",
+                    config_path=USER_DATA_DIR / "cloud_sync.json",
+                    data_dir=APP_DIR / "data",
+                    out_dir=APP_DIR / "cloud_site" / "data",
+                )
+                cloud_push_status = f"☁️ {'成功' if ok_cp else '失敗'}({cp_msg})"
+            else:
+                cloud_push_status = "☁️ 無新變動略過推送"
 
         duration = round(time.monotonic() - t0, 1)
         run_summary = {
@@ -1252,6 +1301,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
             "bodies_fetched": bodies_fetched,
             "alert_matched_count": len(alert_events),
             "webhook_status": webhook_status,
+            "cloud_push_status": cloud_push_status,
         }
         TRACKER.record_run(run_summary)
 
@@ -1263,6 +1313,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
             f"增量掃描完成（{duration}秒）：新增 {len(new_list)} 則、更新 {len(updated_pairs)} 則"
             f"（符合追蹤條件 {len(alert_events)} 則｜略過未變動校網 {skipped_total} 校）"
             + (f"｜{webhook_status}" if webhook_status else "")
+            + (f"｜{cloud_push_status}" if cloud_push_status else "")
         )
         return run_summary
     except Exception as exc:
@@ -1401,16 +1452,41 @@ async def api_tracker_clear_history() -> Dict[str, Any]:
 
 
 # ===========================================================================
-# 雲端靜態公開網站匯出與一鍵發布 API（v5.4）
+# 本機 → GitHub 公開檢視網站 自動／手動推播 API（v5.5，與 Webhook 完全獨立）
 # ===========================================================================
+
+
+class CloudConfigRequest(BaseModel):
+    repo: str = "pccuyao/tw-teacher-search"
+    branch: str = "main"
+    prefix: str = "cloud_site/data"
+    token: str = ""
+    clear_token: bool = False
+    auto_publish_on_watch: bool = False
+    auto_publish_on_full_crawl: bool = False
+    push_even_if_unchanged: bool = False
 
 
 class CloudPublishRequest(BaseModel):
     repo: str = ""
-    branch: str = "main"
+    branch: str = ""
     token: str = ""
-    prefix: str = "cloud_site/data"
+    prefix: str = ""
     update_note: str = ""
+
+
+@app.get("/api/cloud/config")
+async def api_cloud_get_config() -> Dict[str, Any]:
+    """讀取本機 GitHub 同步推播設定（Token 僅回傳遮罩提示，不外洩明文）。"""
+    cfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+    return {"ok": True, "config": public_cloud_config(cfg)}
+
+
+@app.post("/api/cloud/config")
+async def api_cloud_save_config(req: CloudConfigRequest) -> Dict[str, Any]:
+    """儲存本機 GitHub 同步推播設定至 data/cloud_sync.json（重開程式自動載入免重填）。"""
+    cfg = save_cloud_config(req.model_dump(), USER_DATA_DIR / "cloud_sync.json")
+    return {"ok": True, "config": public_cloud_config(cfg)}
 
 
 @app.post("/api/cloud/export")
@@ -1431,101 +1507,33 @@ async def api_cloud_export(note: str = "本機 Web GUI 匯出最新資料") -> D
 @app.post("/api/cloud/publish")
 async def api_cloud_publish(req: CloudPublishRequest) -> Dict[str, Any]:
     """
-    將目前本機（台灣原生 IP 爬取）的 RAW_POOL 匯出為壓縮資料集，
-    並透過 GitHub Git Data API（Blobs -> Tree -> Commit -> Ref）原子提交至雲端倉庫，
-    30~60 秒內公開網站自動更新並即時通知訪客！
+    將目前本機（台灣原生 IP 爬取）的 RAW_POOL 壓縮並原子推送至 GitHub 公開檢視網站，
+    若未於請求帶入 token，將自動使用本機 data/cloud_sync.json 已儲存的金鑰。
     """
-    import base64
-    import httpx
-    from cloud_export import export_cloud_dataset
-
-    repo = req.repo.strip().replace("https://github.com/", "").replace("http://github.com/", "").removesuffix(".git").strip("/")
-    token = req.token.strip()
-    branch = req.branch.strip() or "main"
-    prefix = req.prefix.strip().strip("/") or "cloud_site/data"
-    if not repo or "/" not in repo:
-        raise HTTPException(status_code=400, detail="請輸入正確 GitHub 倉庫格式（例：帳號/倉庫名稱）")
-    if not token:
-        raise HTTPException(status_code=400, detail="請提供具備 Contents: Read and write 權限的 GitHub Token")
-
-    note = req.update_note.strip() or f"本機 Web GUI 即時同步（共 {len(RAW_POOL)} 筆公告）"
-    out_dir = APP_DIR / "cloud_site" / "data"
-    meta = export_cloud_dataset(
+    override = {k: v for k, v in req.model_dump().items() if k in ("repo", "branch", "prefix", "token") and str(v or "").strip()}
+    if override:
+        save_cloud_config(override, USER_DATA_DIR / "cloud_sync.json")
+    ok, msg, details = await publish_announcements_to_github(
+        [a.to_dict() for a in RAW_POOL],
+        update_note=req.update_note.strip() or f"本機手動即時推播（共 {len(RAW_POOL)} 筆公告）",
+        updated_by="local-manual",
+        cfg_override=override or None,
+        config_path=USER_DATA_DIR / "cloud_sync.json",
         data_dir=APP_DIR / "data",
-        out_dir=out_dir,
-        update_note=note,
-        updated_by="local-gui",
-        anns_override=[a.to_dict() for a in RAW_POOL],
+        out_dir=APP_DIR / "cloud_site" / "data",
     )
-
-    anns_b64 = base64.b64encode((out_dir / "announcements.json.gz").read_bytes()).decode("ascii")
-    meta_txt = (out_dir / "meta.json").read_text(encoding="utf-8")
-
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {token}",
-        "X-GitHub-Api-Version": "2022-11-28",
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {
+        "ok": True,
+        "commit_sha": details.get("commit_sha", ""),
+        "message": msg,
+        "meta": details.get("meta", {}),
+        "config": public_cloud_config(load_cloud_config(USER_DATA_DIR / "cloud_sync.json")),
     }
-    base_api = f"https://api.github.com/repos/{repo}"
-
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        r_ref = await client.get(f"{base_api}/git/ref/heads/{branch}", headers=headers)
-        if r_ref.status_code != 200:
-            raise HTTPException(status_code=400, detail=f"讀取分支失敗 ({r_ref.status_code}): {r_ref.text[:160]}")
-        parent_sha = r_ref.json()["object"]["sha"]
-
-        r_pc = await client.get(f"{base_api}/git/commits/{parent_sha}", headers=headers)
-        if r_pc.status_code != 200:
-            raise HTTPException(status_code=400, detail=f"讀取前次提交失敗 ({r_pc.status_code})")
-        base_tree = r_pc.json()["tree"]["sha"]
-
-        blob_entries = []
-        for rel_path, content, enc in (
-            (f"{prefix}/announcements.json.gz", anns_b64, "base64"),
-            (f"{prefix}/meta.json", meta_txt, "utf-8"),
-        ):
-            rb = await client.post(
-                f"{base_api}/git/blobs",
-                headers=headers,
-                json={"content": content, "encoding": enc},
-            )
-            if rb.status_code not in (200, 201):
-                raise HTTPException(status_code=400, detail=f"上傳 {rel_path} 失敗 ({rb.status_code}): {rb.text[:160]}")
-            blob_entries.append({"path": rel_path, "mode": "100644", "type": "blob", "sha": rb.json()["sha"]})
-
-        rt = await client.post(
-            f"{base_api}/git/trees",
-            headers=headers,
-            json={"base_tree": base_tree, "tree": blob_entries},
-        )
-        if rt.status_code not in (200, 201):
-            raise HTTPException(status_code=400, detail=f"建立 Tree 失敗 ({rt.status_code})")
-
-        rc = await client.post(
-            f"{base_api}/git/commits",
-            headers=headers,
-            json={
-                "message": f"data: {note} ({meta['total_announcements']} notices)",
-                "tree": rt.json()["sha"],
-                "parents": [parent_sha],
-            },
-        )
-        if rc.status_code not in (200, 201):
-            raise HTTPException(status_code=400, detail=f"建立 Commit 失敗 ({rc.status_code})")
-        new_sha = rc.json()["sha"]
-
-        ru = await client.patch(
-            f"{base_api}/git/refs/heads/{branch}",
-            headers=headers,
-            json={"sha": new_sha, "force": False},
-        )
-        if ru.status_code not in (200, 201):
-            raise HTTPException(status_code=400, detail=f"更新分支指標失敗 ({ru.status_code}): {ru.text[:160]}")
-
-    return {"ok": True, "commit_sha": new_sha[:7], "meta": meta}
 
 
-# 本機預覽雲端公開網站與後台（http://127.0.0.1:8765/cloud/ 與 /cloud/admin.html）
+# 本機預覽純檢視公開網站（http://127.0.0.1:8765/cloud/）
 _CLOUD_SITE_DIR = APP_DIR / "cloud_site"
 if _CLOUD_SITE_DIR.exists():
     from fastapi.staticfiles import StaticFiles
@@ -1547,7 +1555,7 @@ def main() -> None:
 
     silence_windows_proactor_errors()
 
-    parser = argparse.ArgumentParser(description="全台灣教師甄選搜尋器 Web GUI v5.4")
+    parser = argparse.ArgumentParser(description="全台灣教師甄選搜尋器 Web GUI v5.5")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -1556,9 +1564,9 @@ def main() -> None:
 
     url = f"http://{args.host}:{args.port}"
     print(f"\n=======================================================")
-    print(f"  全台灣公私立教師甄選搜尋器 Web GUI v5.4 已啟動")
+    print(f"  全台灣公私立教師甄選搜尋器 Web GUI v5.5 已啟動")
     print(f"  本機主介面：{url}")
-    print(f"  雲端站預覽：{url}/cloud/ （後台：{url}/cloud/admin.html）")
+    print(f"  公開檢視預覽：{url}/cloud/")
     print(f"  已載入全台名單：{len(ALL_SCHOOLS)} 校 ｜ 現有公告池：{len(RAW_POOL)} 筆")
     print(f"  增量基準庫：{len(TRACKER.known_announcements)} 筆指紋 ｜ {len(TRACKER.sites)} 校端點")
     print(f"  按 Ctrl+C 可關閉程式")

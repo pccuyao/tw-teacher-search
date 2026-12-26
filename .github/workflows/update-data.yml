@@ -1,9 +1,8 @@
-name: Update Teacher Recruitment Data
+name: Manual Cloud Crawl Fallback (Disabled Cron — Local Push Primary)
 
 on:
-  schedule:
-    # 台灣時間 (UTC+8) 每天 07:30、13:30、19:30 自動執行增量更新
-    - cron: "30 23,5,11 * * *"
+  # 線上資料由台灣本機監視程式即時推播（避免海外 IP 覆蓋本機含選聘網之完整資料），
+  # 僅保留手動 workflow_dispatch 作為緊急備援。
   workflow_dispatch:
     inputs:
       mode:

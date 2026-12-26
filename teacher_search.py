@@ -485,10 +485,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--incremental", action="store_true", help="啟用三層增量檢查（HTTP 304＋頁面指紋＋基準比對，只回報新變動公告）")
     p.add_argument("--webhook", default="", help="偵測到新變動公告時自動推播之 Webhook 網址（Discord/Slack/自訂）")
     p.add_argument("--watch", type=float, default=0.0, help="自動定時追蹤間隔分鐘數（>0 時會自動啟用增量檢查並定期回報新變動）")
+    p.add_argument("--cloud-push", action="store_true", help="偵測到新變動時獨立自動推送最新資料至 GitHub 公開檢視網站（使用 data/cloud_sync.json 設定）")
     return p
 
 
 async def main_async(args: argparse.Namespace) -> None:
+    from cloud_publisher import load_cloud_config, publish_announcements_to_github
     from scraper.change_tracker import ChangeTracker, send_webhook_notification
 
     if args.interactive:
@@ -540,9 +542,27 @@ async def main_async(args: argparse.Namespace) -> None:
                     f"[bold green]🔔 偵測到 {len(new_l)} 筆新增、{len(upd_p)} 筆更新（略過 {unchanged_cnt} 筆未變動）！[/]"
                 )
                 print_results(query, delta_hits, [], [], mode=mode, show_diagnostics=False)
+                # 合併寫回本機 precrawled_announcements.json
+                merged_pool = deduplicate_announcements(load_precrawled_announcements() + delta_hits)
+                PRECRAWLED_PATH.parent.mkdir(parents=True, exist_ok=True)
+                PRECRAWLED_PATH.write_text(
+                    json.dumps([a.to_dict() for a in merged_pool], ensure_ascii=False),
+                    encoding="utf-8",
+                )
+                # 1. 獨立執行 Webhook 推播
                 if args.webhook and events:
                     ok_wh, msg_wh = await send_webhook_notification(args.webhook, events)
                     console.print(f"[dim]Webhook 通知：{'成功' if ok_wh else '失敗'} ({msg_wh})[/]")
+                # 2. 獨立執行 GitHub 公開檢視站推播（與 Webhook 完全分離）
+                ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+                if (args.cloud_push or ccfg.get("auto_publish_on_watch")) and ccfg.get("repo") and ccfg.get("token"):
+                    ok_cp, msg_cp, _ = await publish_announcements_to_github(
+                        [a.to_dict() for a in merged_pool],
+                        update_note=f"本機 CLI 監視推播（新增 {len(new_l)} 筆、更新 {len(upd_p)} 筆｜總計 {len(merged_pool)} 筆）",
+                        updated_by="local-cli-watch",
+                        config_path=USER_DATA_DIR / "cloud_sync.json",
+                    )
+                    console.print(f"[dim]☁️ GitHub 公開站推播：{'成功' if ok_cp else '失敗'} ({msg_cp})[/]")
             else:
                 console.print(f"[dim]本輪無新增或更新之符合公告（{unchanged_cnt} 筆與基準相同已略過）。[/]")
         else:
