@@ -119,6 +119,22 @@
     }
     .btn-admin:hover { border-color: var(--primary); color: var(--primary); text-decoration: none; }
     .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block; }
+    .load-prog-wrap {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 14px; margin-bottom: 12px;
+    }
+    .load-prog-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 12px; font-weight: 700; color: var(--fg); margin-bottom: 6px;
+    }
+    .load-prog-track {
+      width: 100%; height: 8px; border-radius: 999px; background: var(--sub); overflow: hidden;
+    }
+    .load-prog-fill {
+      height: 100%; width: 0%; border-radius: 999px;
+      background: linear-gradient(90deg, #0284c7, #10b981);
+      transition: width 0.18s ease-out;
+    }
   </style>
 </head>
 <body>
@@ -135,10 +151,18 @@
     </div>
   </header>
 
+  <div id="loadProgressWrap" class="load-prog-wrap">
+    <div class="load-prog-head">
+      <span id="loadProgressText">⏳ 正在連線讀取雲端資料版本...</span>
+      <span id="loadProgressPct" style="font-family:monospace;color:var(--primary);">5%</span>
+    </div>
+    <div class="load-prog-track"><div class="load-prog-fill" id="loadProgressFill" style="width:5%;"></div></div>
+  </div>
+
   <div id="liveUpdateBanner" class="live-banner hidden">
     <div id="liveUpdateMsg">🆕 已收到最新教甄資料推播！</div>
     <div style="display:flex;gap:8px;align-items:center;">
-      <button class="btn-white" onclick="applyLiveReload()">🔄 立即載入最新資料</button>
+      <button class="btn-white" id="btnApplyReload" onclick="applyLiveReload()">🔄 立即載入最新資料</button>
       <button class="btn-white" style="background:rgba(255,255,255,0.2);color:#fff;" onclick="document.getElementById('liveUpdateBanner').classList.add('hidden')">稍後</button>
     </div>
   </div>
@@ -553,12 +577,64 @@ function esc(s) {
   return String(s || "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
 
-async function fetchGzipJson(url) {
-  const resp = await fetch(url, { cache: "no-store" });
+function setLoadProgress(pct, text, show = true) {
+  const wrap = document.getElementById("loadProgressWrap");
+  if (!wrap) return;
+  if (!show) {
+    wrap.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  document.getElementById("loadProgressFill").style.width = clamped + "%";
+  document.getElementById("loadProgressPct").textContent = clamped + "%";
+  if (text) document.getElementById("loadProgressText").textContent = text;
+}
+
+async function fetchWithTimeout(url, timeoutMs = 25000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { cache: "no-store", signal: ctrl.signal });
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("下載逾時（超過 25 秒），請按重試");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchGzipJson(url, onProgress = null) {
+  const resp = await fetchWithTimeout(url, 25000);
   if (!resp.ok) throw new Error(`HTTP ${resp.status} (${url})`);
-  const buf = new Uint8Array(await resp.arrayBuffer());
+  const total = Number(resp.headers.get("content-length") || 0);
+  let buf;
+  if (resp.body && typeof resp.body.getReader === "function") {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (onProgress) onProgress(loaded, total);
+    }
+    buf = new Uint8Array(loaded);
+    let offset = 0;
+    for (const c of chunks) {
+      buf.set(c, offset);
+      offset += c.byteLength;
+    }
+  } else {
+    buf = new Uint8Array(await resp.arrayBuffer());
+    if (onProgress) onProgress(buf.byteLength, buf.byteLength);
+  }
   // 若為 gzip 檔頭 (0x1f 0x8b) 則用瀏覽器原生 DecompressionStream 解壓；若伺服器已自動解壓則直接 JSON.parse
   if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("目前瀏覽器版本過舊，不支援原生 gzip 解壓，請升級 Chrome / Edge / Safari");
+    }
     const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
     const text = await new Response(stream).text();
     return JSON.parse(text);
@@ -567,7 +643,7 @@ async function fetchGzipJson(url) {
 }
 
 async function fetchMeta() {
-  const resp = await fetch(`./data/meta.json?t=${Date.now()}`, { cache: "no-store" });
+  const resp = await fetchWithTimeout(`./data/meta.json?t=${Date.now()}`, 12000);
   if (!resp.ok) throw new Error(`無法讀取 meta.json (HTTP ${resp.status})`);
   return await resp.json();
 }
