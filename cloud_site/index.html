@@ -1230,16 +1230,29 @@ function downloadListTxt() {
 }
 
 async function loadCloudData(isReload = false) {
+  setLoadProgress(10, isReload ? "⏳ 步驟 1/3：讀取最新資料庫版本資訊..." : "⏳ 步驟 1/3：連線讀取雲端版本資訊...", true);
   const meta = await fetchMeta();
   SUMMARY = meta || {};
   CURRENT_HASH = SUMMARY.data_hash || String(SUMMARY.updated_epoch || Date.now());
   const ver = encodeURIComponent(CURRENT_HASH);
+  const expectedKb = Number(SUMMARY.announcements_gz_kb || 650);
 
-  const reqs = [fetchGzipJson(`./data/announcements.json.gz?v=${ver}`)];
+  setLoadProgress(18, `📥 步驟 2/3：正在下載最新公告資料庫（約 ${expectedKb} KB）...`, true);
+  const onAnnProg = (loaded, total) => {
+    const tot = total || expectedKb * 1024;
+    const ratio = Math.min(1, loaded / Math.max(tot, 1));
+    const pct = 18 + ratio * 64;
+    const lkb = (loaded / 1024).toFixed(0);
+    const tkb = (tot / 1024).toFixed(0);
+    setLoadProgress(pct, `📥 步驟 2/3：正在下載最新公告資料庫（${lkb} / ${tkb} KB）...`, true);
+  };
+
+  const reqs = [fetchGzipJson(`./data/announcements.json.gz?v=${ver}`, onAnnProg)];
   if (!ALL_SCHOOLS.length) {
     reqs.unshift(fetchGzipJson(`./data/schools.json.gz?v=${ver}`));
   }
   const res = await Promise.all(reqs);
+  setLoadProgress(88, "⚙️ 步驟 3/3：正在解壓縮並建立即時搜尋索引...", true);
   const annsArr = ALL_SCHOOLS.length ? res[0] : res[1];
   if (!ALL_SCHOOLS.length) ALL_SCHOOLS = res[0];
 
@@ -1323,6 +1336,8 @@ async function loadCloudData(isReload = false) {
   }
   renderAllPool(0);
   runSearch(0);
+  setLoadProgress(100, `✅ 載入完成！共 ${ALL_ANNS.length.toLocaleString()} 筆最新公告`, true);
+  setTimeout(() => setLoadProgress(100, "", false), 450);
   document.getElementById("liveUpdateBanner").classList.add("hidden");
   PENDING_META = null;
 }
@@ -1368,18 +1383,23 @@ async function manualCheckUpdate() {
 async function applyLiveReload() {
   const banner = document.getElementById("liveUpdateBanner");
   const msgEl = document.getElementById("liveUpdateMsg");
-  msgEl.textContent = "⏳ 正在載入最新資料庫...";
+  const btn = document.getElementById("btnApplyReload");
+  if (btn) btn.disabled = true;
+  msgEl.textContent = "⏳ 正在下載最新資料庫，請見上方進度條...";
   try {
     await loadCloudData(true);
     banner.classList.add("hidden");
   } catch (e) {
-    msgEl.textContent = "⚠️ 載入失敗：" + (e.message || e) + "，請稍後再試";
+    setLoadProgress(0, "❌ 載入失敗：" + (e.message || e), true);
+    msgEl.textContent = "⚠️ 載入失敗：" + (e.message || e) + "，請按右側重試";
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
 async function boot() {
   await loadCloudData(false);
-  // 每 60 秒輕量檢查 meta.json (~0.7 KB)，後台一更新立刻提醒訪客
+  // 每 60 秒輕量檢查 meta.json (~0.7 KB)，本機一推播立刻提醒訪客
   POLL_TIMER = setInterval(() => {
     if (!document.hidden) pollForLiveUpdate(true);
   }, 60000);
@@ -1389,8 +1409,10 @@ async function boot() {
 }
 
 boot().catch(err => {
+  setLoadProgress(100, "❌ 載入雲端資料失敗：" + err.message, true);
+  document.getElementById("loadProgressFill").style.background = "#dc2626";
   document.getElementById("headerSub").textContent =
-    "載入雲端資料失敗：" + err.message + "（若於本機直接雙擊檔案，請改用本機 Web 伺服器或上傳至 GitHub Pages / Cloudflare Pages 開啟）";
+    "載入雲端資料失敗：" + err.message + "（若於本機直接雙擊檔案，請改用本機 Web 伺服器或開啟 GitHub Pages 網址）";
 });
 </script>
 </body>
