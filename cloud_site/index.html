@@ -72,7 +72,7 @@
     .tag-type { border-color: var(--primary); color: var(--primary); }
     .tag-exact { border-color: var(--ok); color: var(--ok); }
     .tag-res { border-color: var(--warn); color: var(--warn); }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
     .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
     .kpi .k-label { font-size: 12px; color: var(--muted); }
@@ -1291,9 +1291,14 @@ async function manualCheckUpdate() {
 
 async function applyLiveReload() {
   const banner = document.getElementById("liveUpdateBanner");
-  document.getElementById("liveUpdateMsg").textContent = "⏳ 正在載入最新資料庫...";
-  await loadCloudData(true);
-  banner.classList.add("hidden");
+  const msgEl = document.getElementById("liveUpdateMsg");
+  msgEl.textContent = "⏳ 正在載入最新資料庫...";
+  try {
+    await loadCloudData(true);
+    banner.classList.add("hidden");
+  } catch (e) {
+    msgEl.textContent = "⚠️ 載入失敗：" + (e.message || e) + "，請稍後再試";
+  }
 }
 
 async function boot() {
