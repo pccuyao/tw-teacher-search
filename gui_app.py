@@ -82,7 +82,7 @@ from teacher_search import (
     load_precrawled_announcements,
 )
 
-app = FastAPI(title="全台灣公私立教師甄選搜尋器 Web GUI v5.5", version="5.5.0")
+app = FastAPI(title="全台灣公私立教師甄選搜尋器 Web GUI v5.6", version="5.6.0")
 
 
 def _resolve_list_txt() -> Optional[Path]:

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器（雲端即時公開版 v5.4）</title>
+  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.6）</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -101,23 +101,6 @@
     .att-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .att-pill:hover { border-color: #9333ea; color: #9333ea; text-decoration: none; }
     input[type="date"] { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); font-size: 13px; }
-    .live-banner {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-      background: linear-gradient(90deg, #0284c7, #059669); color: #fff;
-      border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; font-weight: 600;
-      box-shadow: 0 4px 14px rgba(2,132,199,0.22);
-    }
-    .live-banner .btn-white {
-      background: #fff; color: #0f172a; border: none; padding: 6px 12px; border-radius: 7px;
-      font-weight: 700; cursor: pointer; font-size: 12px;
-    }
-    .live-banner .btn-white:hover { background: #e2e8f0; }
-    .btn-admin {
-      padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--card); color: var(--fg); font-size: 12px; font-weight: 700;
-      text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
-    }
-    .btn-admin:hover { border-color: var(--primary); color: var(--primary); text-decoration: none; }
     .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block; }
     .load-prog-wrap {
       background: var(--card); border: 1px solid var(--border); border-radius: 10px;
@@ -141,30 +124,22 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（線上即時檢視版 v5.5）</h1>
-      <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（由台灣本機即時監視推播・每 60 秒自動偵測更新）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.6）</h1>
+      <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge"><span class="dot-live"></span> 載入中...</span>
-      <button class="btn" id="btnCheckUpdate" onclick="manualCheckUpdate()">🔄 檢查更新</button>
+      <button class="btn" onclick="location.reload()">🔄 重新整理</button>
       <button class="btn btn-primary" onclick="exportFilteredCSV()">📥 匯出 CSV</button>
     </div>
   </header>
 
   <div id="loadProgressWrap" class="load-prog-wrap">
     <div class="load-prog-head">
-      <span id="loadProgressText">⏳ 正在連線讀取雲端資料版本...</span>
+      <span id="loadProgressText">⏳ 正在讀取靜態資料庫...</span>
       <span id="loadProgressPct" style="font-family:monospace;color:var(--primary);">5%</span>
     </div>
     <div class="load-prog-track"><div class="load-prog-fill" id="loadProgressFill" style="width:5%;"></div></div>
-  </div>
-
-  <div id="liveUpdateBanner" class="live-banner hidden">
-    <div id="liveUpdateMsg">🆕 已收到最新教甄資料推播！</div>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <button class="btn-white" id="btnApplyReload" onclick="applyLiveReload()">🔄 立即載入最新資料</button>
-      <button class="btn-white" style="background:rgba(255,255,255,0.2);color:#fff;" onclick="document.getElementById('liveUpdateBanner').classList.add('hidden')">稍後</button>
-    </div>
   </div>
 
   <div class="tabs">
@@ -1336,83 +1311,15 @@ async function loadCloudData(isReload = false) {
   }
   renderAllPool(0);
   runSearch(0);
-  setLoadProgress(100, `✅ 載入完成！共 ${ALL_ANNS.length.toLocaleString()} 筆最新公告`, true);
-  setTimeout(() => setLoadProgress(100, "", false), 450);
-  document.getElementById("liveUpdateBanner").classList.add("hidden");
-  PENDING_META = null;
+  setLoadProgress(100, `✅ 載入完成！共 ${ALL_ANNS.length.toLocaleString()} 筆公告`, true);
+  setTimeout(() => setLoadProgress(100, "", false), 350);
 }
 
-async function pollForLiveUpdate(silent = true) {
-  try {
-    const latest = await fetchMeta();
-    const newHash = latest.data_hash || String(latest.updated_epoch || "");
-    if (newHash && CURRENT_HASH && newHash !== CURRENT_HASH) {
-      PENDING_META = latest;
-      const msg = `🆕 已於 ${latest.crawled_at || "剛剛"} 收到最新推播資料（共 ${(latest.total_announcements || 0).toLocaleString()} 筆${latest.update_note ? "｜" + latest.update_note : ""}）`;
-      document.getElementById("liveUpdateMsg").textContent = msg;
-      document.getElementById("liveUpdateBanner").classList.remove("hidden");
-      return true;
-    }
-    return false;
-  } catch (e) {
-    if (!silent) throw e;
-    return false;
-  }
-}
-
-async function manualCheckUpdate() {
-  const btn = document.getElementById("btnCheckUpdate");
-  const orig = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "⏳ 檢查中...";
-  try {
-    const hasNew = await pollForLiveUpdate(false);
-    if (hasNew) {
-      await loadCloudData(true);
-      btn.textContent = "✅ 已更新至最新！";
-    } else {
-      btn.textContent = "✅ 已是最新資料";
-    }
-  } catch (e) {
-    btn.textContent = "⚠️ 檢查失敗";
-  } finally {
-    setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 1800);
-  }
-}
-
-async function applyLiveReload() {
-  const banner = document.getElementById("liveUpdateBanner");
-  const msgEl = document.getElementById("liveUpdateMsg");
-  const btn = document.getElementById("btnApplyReload");
-  if (btn) btn.disabled = true;
-  msgEl.textContent = "⏳ 正在下載最新資料庫，請見上方進度條...";
-  try {
-    await loadCloudData(true);
-    banner.classList.add("hidden");
-  } catch (e) {
-    setLoadProgress(0, "❌ 載入失敗：" + (e.message || e), true);
-    msgEl.textContent = "⚠️ 載入失敗：" + (e.message || e) + "，請按右側重試";
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function boot() {
-  await loadCloudData(false);
-  // 每 60 秒輕量檢查 meta.json (~0.7 KB)，本機一推播立刻提醒訪客
-  POLL_TIMER = setInterval(() => {
-    if (!document.hidden) pollForLiveUpdate(true);
-  }, 60000);
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) pollForLiveUpdate(true);
-  });
-}
-
-boot().catch(err => {
-  setLoadProgress(100, "❌ 載入雲端資料失敗：" + err.message, true);
+loadCloudData().catch(err => {
+  setLoadProgress(100, "❌ 載入靜態資料失敗：" + err.message, true);
   document.getElementById("loadProgressFill").style.background = "#dc2626";
   document.getElementById("headerSub").textContent =
-    "載入雲端資料失敗：" + err.message + "（若於本機直接雙擊檔案，請改用本機 Web 伺服器或開啟 GitHub Pages 網址）";
+    "載入資料失敗：" + err.message + "（請重新整理網頁再試）";
 });
 </script>
 </body>

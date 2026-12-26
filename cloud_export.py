@@ -133,7 +133,7 @@ def export_cloud_dataset(
     data_hash = hashlib.sha256(anns_bytes).hexdigest()[:16]
 
     meta: Dict[str, Any] = {
-        "version": "5.4",
+        "version": "5.6",
         "crawled_at": now_tw.strftime("%Y-%m-%d %H:%M (UTC+8)"),
         "updated_iso": now_tw.isoformat(timespec="seconds"),
         "updated_epoch": int(now_tw.timestamp()),

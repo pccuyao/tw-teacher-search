@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.5</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.6</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -98,7 +98,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.5</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.6</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描（HTTP 304＋頁面指紋略過未變動校網）與定時自動追蹤</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -666,7 +666,7 @@
         </div>
       </div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-        線上 GitHub Pages 為純檢視端（不含後台）；設定一次後會安全存於本機 <code>data/cloud_sync.json</code>（絕不上傳公開）。只要本機開啟定時監視或全面爬取，最新資料就會自動同步推播到線上網站，且本機 Webhook 通知維持完全獨立運作！
+        線上 GitHub Pages 為純靜態唯讀網頁（不含後台、不需輪詢，訪客直接重新整理即可看到最新資料）；設定一次後安全存於本機 <code>data/cloud_sync.json</code>（絕不上傳公開）。本機監視有新資料時自動推送覆蓋上雲，且本機 Webhook 通知維持完全獨立運作！
       </div>
       <div class="grid">
         <div>
