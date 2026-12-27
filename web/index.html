@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.15</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.16</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -105,7 +105,7 @@
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.15） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.16） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 26px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -137,7 +137,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.15</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.16</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描與定時追蹤（本機 Webhook 與 GitHub 推播獨立定時）</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -1071,8 +1071,22 @@ async function initStats() {
     : '';
   const linEl = document.getElementById('lineageText');
   if (linEl) {
+    const pf = data.preflight || {};
+    const onl = pf.online || {};
+    let pfTag = '';
+    if (onl.schema_downgrade_warning) {
+      pfTag = `<span class="tag" style="background:rgba(220,38,38,0.14);color:var(--err);border-color:rgba(220,38,38,0.4);">🛡️ 線上 Schema v${esc(onl.remote_schema_version)} 較高，請更新本機</span>`;
+    } else if (onl.update_available) {
+      pfTag = `<span class="tag" style="background:rgba(245,158,11,0.14);color:var(--warn);border-color:rgba(245,158,11,0.4);">⬆️ 線上已有新版 ${esc(onl.remote_site_version)}</span>`;
+    } else if (onl.synced_from_remote) {
+      pfTag = `<span class="tag" style="background:rgba(59,130,246,0.12);color:var(--primary);border-color:rgba(59,130,246,0.35);">🔁 啟動前已融合線上最新資料</span>`;
+    } else if (onl.reachable) {
+      pfTag = `<span class="tag" style="background:rgba(16,185,129,0.12);color:var(--ok);border-color:rgba(16,185,129,0.35);">✅ 啟動核對通過（線上 ${esc(onl.remote_site_version || '')}）</span>`;
+    } else if (pf.checked_at) {
+      pfTag = `<span class="tag">✅ 本機核對通過（離線）</span>`;
+    }
     linEl.innerHTML =
-      `🧬 <strong>跨版自洽 Schema v${esc(data.schema_version || 2)}</strong>（規則 <code>${esc(data.classifier_version || '')}</code>）｜` +
+      `${pfTag} 🧬 <strong>Schema v${esc(data.schema_version || 2)}</strong>（規則 <code>${esc(data.classifier_version || '')}</code>）｜` +
       `<span style="color:var(--ok);font-weight:700;">🟢 現行 ${(tc.active || 0).toLocaleString()}</span>・` +
       `<span style="color:var(--warn);font-weight:700;">🟡 近期 ${(tc.recent || 0).toLocaleString()}</span>・` +
       `<span style="color:var(--muted);font-weight:700;">📦 歷史封存 ${(tc.archive || 0).toLocaleString()}</span>` +

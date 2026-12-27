@@ -83,6 +83,7 @@ from scraper.data_migrator import (
     save_lineage_summary,
     upgrade_and_reconcile_announcements,
 )
+from scraper.preflight import run_startup_preflight
 from scraper.school_loader import filter_schools, load_schools, prioritize_schools
 from scraper.version import APP_VERSION, APP_VERSION_TAG, CLASSIFIER_VERSION, DATA_SCHEMA_VERSION
 from teacher_search import (
@@ -355,7 +356,13 @@ def _base_tag_pool(anns: List[Announcement]) -> List[Announcement]:
     return dedup
 
 
-# 啟動時載入先前已爬好的池子（若有），並建立增量變動基準庫（scan_state.json）
+# 啟動前先完成版本與資料完整性核對（若剛由啟動腳本跑過則直接重用 60 秒內新鮮報告，不重複耗時）
+PREFLIGHT_REPORT: Dict[str, Any] = run_startup_preflight(
+    bundled_data_dir=BUNDLED_DATA_DIR,
+    user_data_dir=USER_DATA_DIR,
+    reuse_recent_sec=60.0,
+    verbose=True,
+)
 RAW_POOL: List[Announcement] = _base_tag_pool(load_precrawled_announcements())
 LAST_FILTERED: List[Announcement] = list(RAW_POOL)
 TRACKER = ChangeTracker(USER_DATA_DIR)
@@ -653,6 +660,7 @@ async def api_stats() -> Dict[str, Any]:
         "schema_version": DATA_SCHEMA_VERSION,
         "classifier_version": CLASSIFIER_VERSION,
         "lineage": load_lineage_summary(USER_DATA_DIR),
+        "preflight": PREFLIGHT_REPORT,
         "user_data_dir": str(USER_DATA_DIR),
     }
 
@@ -1882,8 +1890,8 @@ async def _run_serialized_cloud_publish(
 
 @app.post("/api/data/reconcile")
 async def api_data_reconcile() -> Dict[str, Any]:
-    """手動一鍵執行跨版本資料校驗、無損重分類升級、滾動備份、雙階段 0 重複融合與指紋庫對齊（與爬蟲全域互斥）。"""
-    global RAW_POOL, LAST_FILTERED, POOL_VERSION
+    """手動一鍵執行版本與資料核對（本機滾動備份＋重分類淨化＋線上最新資料融合＋0 重複對齊，與爬蟲全域互斥）。"""
+    global RAW_POOL, LAST_FILTERED, POOL_VERSION, PREFLIGHT_REPORT
     op_id = uuid.uuid4().hex[:8]
     ok_lock, busy_msg = CRAWL_GUARD.try_acquire("reconcile", op_id, "跨版本校驗升級")
     if not ok_lock:
@@ -1895,6 +1903,12 @@ async def api_data_reconcile() -> Dict[str, Any]:
             force=True,
             reason="manual_reconcile",
         )
+        PREFLIGHT_REPORT = run_startup_preflight(
+            bundled_data_dir=BUNDLED_DATA_DIR,
+            user_data_dir=USER_DATA_DIR,
+            reuse_recent_sec=0.0,
+            verbose=True,
+        )
         RAW_POOL = _base_tag_pool(load_precrawled_announcements())
         POOL_VERSION += 1
         FILTER_CACHE.clear()
@@ -1904,6 +1918,7 @@ async def api_data_reconcile() -> Dict[str, Any]:
         return {
             "ok": True,
             "summary": summary,
+            "preflight": PREFLIGHT_REPORT,
             "pool_total": len(RAW_POOL),
             "schema_version": DATA_SCHEMA_VERSION,
             "classifier_version": CLASSIFIER_VERSION,

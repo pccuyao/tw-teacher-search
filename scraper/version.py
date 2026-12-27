@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-APP_VERSION = "5.15.0"
-APP_VERSION_TAG = "v5.15"
+APP_VERSION = "5.16.0"
+APP_VERSION_TAG = "v5.16"
 BUILD_DATE = "2026-12-27"
 
 # 跨版本資料自洽版本常數
 DATA_SCHEMA_VERSION = 2                  # 結構變更時單調遞增（防舊版降級覆蓋新版）
-CLASSIFIER_VERSION = "2026.12.v5.15"     # 課綱／分類／學期／分層／雜訊過濾規則更新時遞增，觸發舊版資料無損自動升級
+CLASSIFIER_VERSION = "2026.12.v5.16"     # 課綱／分類／學期／分層／雜訊過濾規則更新時遞增，觸發舊版資料無損自動升級
 MIN_READER_VERSION = "5.6"               # 雲端精簡陣列 [0..19] 向下相容最低讀取版本
