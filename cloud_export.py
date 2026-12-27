@@ -132,8 +132,11 @@ def export_cloud_dataset(
     now_tw = datetime.now(TZ_TW)
     data_hash = hashlib.sha256(anns_bytes).hexdigest()[:16]
 
+    from scraper.version import APP_VERSION_TAG
+
     meta: Dict[str, Any] = {
-        "version": "5.6",
+        "version": APP_VERSION_TAG.lstrip("v"),
+        "release_tag": APP_VERSION_TAG,
         "crawled_at": now_tw.strftime("%Y-%m-%d %H:%M (UTC+8)"),
         "updated_iso": now_tw.isoformat(timespec="seconds"),
         "updated_epoch": int(now_tw.timestamp()),

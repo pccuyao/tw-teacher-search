@@ -1308,17 +1308,23 @@ def build() -> None:
         for a in anns_raw
     ]
 
+    from scraper.version import APP_VERSION_TAG
+
     html_doc = (
         HTML_TEMPLATE
+        .replace("v5.3", APP_VERSION_TAG)
         .replace("__SCHOOLS_GZ__", gzip_b64(schools_compact))
         .replace("__ANNS_GZ__", gzip_b64(anns_compact))
         .replace("__SUMMARY_JSON__", json.dumps(summary, ensure_ascii=False))
     )
 
+    art_dir = Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/f487f2b8-d75a-4f84-84df-6303017fd6ac")
     targets = [
+        Path(f"/home/antigravity/tw_teacher_search_full_{APP_VERSION_TAG}.html"),
         Path("/home/antigravity/tw_teacher_search_full.html"),
-        Path("/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/f487f2b8-d75a-4f84-84df-6303017fd6ac/tw_teacher_search_full.html"),
     ]
+    if art_dir.exists():
+        targets.append(art_dir / f"tw_teacher_search_full_{APP_VERSION_TAG}.html")
     for p in targets:
         p.write_text(html_doc, encoding="utf-8")
         print(f"Wrote {p} ({p.stat().st_size / 1024:.1f} KB)")

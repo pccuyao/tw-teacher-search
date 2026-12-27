@@ -75,6 +75,7 @@ from cloud_publisher import (
     save_cloud_config,
 )
 from scraper.school_loader import filter_schools, load_schools, prioritize_schools
+from scraper.version import APP_VERSION, APP_VERSION_TAG
 from teacher_search import (
     PRECRAWLED_PATH,
     USER_DATA_DIR,
@@ -82,7 +83,7 @@ from teacher_search import (
     load_precrawled_announcements,
 )
 
-app = FastAPI(title="全台灣公私立教師甄選搜尋器 Web GUI v5.6", version="5.6.0")
+app = FastAPI(title=f"全台灣公私立教師甄選搜尋器 Web GUI {APP_VERSION_TAG}", version=APP_VERSION)
 
 
 def _resolve_list_txt() -> Optional[Path]:
@@ -494,6 +495,8 @@ async def api_stats() -> Dict[str, Any]:
         "portals_supported": 20,
         "pool_by_city": dict(pool_city.most_common(22)),
         "tracker_summary": TRACKER.summary_stats(),
+        "version": APP_VERSION_TAG,
+        "user_data_dir": str(USER_DATA_DIR),
     }
 
 
@@ -1452,7 +1455,7 @@ async def api_tracker_clear_history() -> Dict[str, Any]:
 
 
 # ===========================================================================
-# 本機 → GitHub 公開檢視網站 自動／手動推播 API（v5.5，與 Webhook 完全獨立）
+# 本機（AppData 永久儲存）→ GitHub 純靜態網站 自動／手動推播 API（v5.7）
 # ===========================================================================
 
 
@@ -1465,6 +1468,7 @@ class CloudConfigRequest(BaseModel):
     auto_publish_on_watch: bool = False
     auto_publish_on_full_crawl: bool = False
     push_even_if_unchanged: bool = False
+    merge_with_remote: bool = True
 
 
 class CloudPublishRequest(BaseModel):
@@ -1473,20 +1477,21 @@ class CloudPublishRequest(BaseModel):
     token: str = ""
     prefix: str = ""
     update_note: str = ""
+    force_push: bool = False
 
 
 @app.get("/api/cloud/config")
 async def api_cloud_get_config() -> Dict[str, Any]:
-    """讀取本機 GitHub 同步推播設定（Token 僅回傳遮罩提示，不外洩明文）。"""
+    """讀取本機永久資料夾 (AppData / Application Support) 內的 GitHub 同步推播設定。"""
     cfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
-    return {"ok": True, "config": public_cloud_config(cfg)}
+    return {"ok": True, "config": public_cloud_config(cfg, USER_DATA_DIR)}
 
 
 @app.post("/api/cloud/config")
 async def api_cloud_save_config(req: CloudConfigRequest) -> Dict[str, Any]:
-    """儲存本機 GitHub 同步推播設定至 data/cloud_sync.json（重開程式自動載入免重填）。"""
+    """儲存本機 GitHub 同步推播設定至系統使用者資料夾（跨版本升級免重填）。"""
     cfg = save_cloud_config(req.model_dump(), USER_DATA_DIR / "cloud_sync.json")
-    return {"ok": True, "config": public_cloud_config(cfg)}
+    return {"ok": True, "config": public_cloud_config(cfg, USER_DATA_DIR)}
 
 
 @app.post("/api/cloud/export")
@@ -1507,8 +1512,8 @@ async def api_cloud_export(note: str = "本機 Web GUI 匯出最新資料") -> D
 @app.post("/api/cloud/publish")
 async def api_cloud_publish(req: CloudPublishRequest) -> Dict[str, Any]:
     """
-    將目前本機（台灣原生 IP 爬取）的 RAW_POOL 壓縮並原子推送至 GitHub 公開檢視網站，
-    若未於請求帶入 token，將自動使用本機 data/cloud_sync.json 已儲存的金鑰。
+    將本機（台灣原生 IP 爬取）的 RAW_POOL 經「線上／線下嚴格雙鍵去重與雜湊驗證」後
+    原子推送至 GitHub 純靜態網站；若未帶入 token，自動使用系統 AppData 已存金鑰。
     """
     override = {k: v for k, v in req.model_dump().items() if k in ("repo", "branch", "prefix", "token") and str(v or "").strip()}
     if override:
@@ -1521,15 +1526,18 @@ async def api_cloud_publish(req: CloudPublishRequest) -> Dict[str, Any]:
         config_path=USER_DATA_DIR / "cloud_sync.json",
         data_dir=APP_DIR / "data",
         out_dir=APP_DIR / "cloud_site" / "data",
+        force_push=req.force_push,
     )
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
     return {
         "ok": True,
         "commit_sha": details.get("commit_sha", ""),
+        "skipped_identical": bool(details.get("skipped_identical")),
         "message": msg,
         "meta": details.get("meta", {}),
-        "config": public_cloud_config(load_cloud_config(USER_DATA_DIR / "cloud_sync.json")),
+        "dedup_stats": details.get("dedup_stats", {}),
+        "config": public_cloud_config(load_cloud_config(USER_DATA_DIR / "cloud_sync.json"), USER_DATA_DIR),
     }
 
 
@@ -1555,7 +1563,7 @@ def main() -> None:
 
     silence_windows_proactor_errors()
 
-    parser = argparse.ArgumentParser(description="全台灣教師甄選搜尋器 Web GUI v5.5")
+    parser = argparse.ArgumentParser(description=f"全台灣教師甄選搜尋器 Web GUI {APP_VERSION_TAG}")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
@@ -1564,9 +1572,11 @@ def main() -> None:
 
     url = f"http://{args.host}:{args.port}"
     print(f"\n=======================================================")
-    print(f"  全台灣公私立教師甄選搜尋器 Web GUI v5.5 已啟動")
+    print(f"  全台灣公私立教師甄選搜尋器 Web GUI {APP_VERSION_TAG} 已啟動")
     print(f"  本機主介面：{url}")
     print(f"  公開檢視預覽：{url}/cloud/")
+    print(f"  💾 本機永久資料夾：{USER_DATA_DIR}")
+    print(f"     （金鑰、Webhook、已爬公告與指紋永久存於此，升級新版免重填免重爬）")
     print(f"  已載入全台名單：{len(ALL_SCHOOLS)} 校 ｜ 現有公告池：{len(RAW_POOL)} 筆")
     print(f"  增量基準庫：{len(TRACKER.known_announcements)} 筆指紋 ｜ {len(TRACKER.sites)} 校端點")
     print(f"  按 Ctrl+C 可關閉程式")

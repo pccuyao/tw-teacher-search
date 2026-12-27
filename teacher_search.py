@@ -50,9 +50,15 @@ from scraper.school_loader import DEFAULT_LIST_TXT, filter_schools, load_schools
 
 import os
 
+from scraper.app_paths import get_user_data_dir, migrate_and_merge_seed_data
+from scraper.dedup import strict_deduplicate_announcements
+
 console = Console()
 BUNDLED_DATA_DIR = APP_DIR / "data"
-USER_DATA_DIR = Path(os.environ["TW_DATA_DIR"]).expanduser() if os.environ.get("TW_DATA_DIR") else BUNDLED_DATA_DIR
+if os.environ.get("TW_DATA_DIR") and not os.environ.get("TW_TEACHER_DATA_DIR"):
+    os.environ["TW_TEACHER_DATA_DIR"] = os.environ["TW_DATA_DIR"]
+USER_DATA_DIR = get_user_data_dir()
+MIGRATION_INFO = migrate_and_merge_seed_data(BUNDLED_DATA_DIR, USER_DATA_DIR)
 PRECRAWLED_PATH = USER_DATA_DIR / "precrawled_announcements.json"
 PRECRAWLED_SUMMARY_PATH = USER_DATA_DIR / "precrawled_summary.json"
 
@@ -159,9 +165,10 @@ def _dedup_key_for_announcement(a: Announcement) -> str:
 
 
 def deduplicate_announcements(anns: List[Announcement]) -> List[Announcement]:
-    """依 (正規化校名 + 清理後標題指紋) 跨來源去重，合併雙重驗證來源、日期、內文、PDF 與附加檔案並重算信效度。"""
+    """雙階段嚴謹去重：先以正規化網址鍵＋標準校名語意鍵嚴格消重，再以跨來源標題指紋補齊雙重驗證並重算信效度。"""
     from scraper.classifier import compute_confidence
 
+    anns, _ = strict_deduplicate_announcements(anns)
     best: Dict[str, Announcement] = {}
     for a in anns:
         a.title = clean_announcement_title(a.title)

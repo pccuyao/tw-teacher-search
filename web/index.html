@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.6</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.7</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -98,7 +98,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.6</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.7</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描（HTTP 304＋頁面指紋略過未變動校網）與定時自動追蹤</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -665,8 +665,11 @@
           <a class="btn" href="/cloud/" target="_blank" style="text-decoration:none;padding:4px 10px;font-size:12px;">👁️ 本機預覽</a>
         </div>
       </div>
-      <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-        線上 GitHub Pages 為純靜態唯讀網頁（不含後台、不需輪詢，訪客直接重新整理即可看到最新資料）；設定一次後安全存於本機 <code>data/cloud_sync.json</code>（絕不上傳公開）。本機監視有新資料時自動推送覆蓋上雲，且本機 Webhook 通知維持完全獨立運作！
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+        線上 GitHub Pages 為純靜態唯讀網頁（訪客直接重整即可看最新資料）；本機 Webhook 通知與雲端推送完全獨立運作。
+      </div>
+      <div style="font-size:12px;background:var(--sub);border-left:3px solid var(--ok);padding:7px 10px;border-radius:6px;margin-bottom:10px;">
+        💾 <strong>永久本機資料夾（升級新版免重填金鑰／Webhook、免重爬）</strong>：<code id="clDataDirText">讀取中...</code>
       </div>
       <div class="grid">
         <div>
@@ -678,7 +681,7 @@
           <input type="text" id="clBranch" value="main" />
         </div>
         <div>
-          <label class="ft">GitHub Token（僅存於本機磁碟，留空則沿用已存金鑰）</label>
+          <label class="ft">GitHub Token（永久存於系統 AppData，留空沿用已存金鑰）</label>
           <input type="password" id="clToken" placeholder="貼上 github_pat_...（已存時可留空）" />
         </div>
         <div>
@@ -692,6 +695,9 @@
         </label>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
           <input type="checkbox" id="clAutoFull" /> 🌐 全面爬取完成時自動推送至 GitHub 公開站
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="clMergeRemote" checked /> 🛡️ <strong>推送前線上／線下嚴格去重與雜湊驗證（防止重複）</strong>
         </label>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--muted);">
           <input type="checkbox" id="clPushUnchanged" /> 本輪無新變動時也強制更新線上時間戳
@@ -1733,7 +1739,7 @@ async function loadTrackerHistory() {
   </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">尚未建立個別校網指紋（執行一次全面爬取或增量掃描後，系統將自動記憶各校有效公告端點與 ETag／指紋）。</td></tr>';
 }
 
-// ---------- 本機監視 → GitHub 公開檢視網站自動推播 (v5.5，與 Webhook 完全獨立) ----------
+// ---------- 本機（AppData 永久儲存）→ GitHub 純靜態網站自動推播 (v5.7) ----------
 function applyCloudConfigUI(c) {
   if (!c) return;
   if (c.repo) document.getElementById('clRepo').value = c.repo;
@@ -1741,6 +1747,10 @@ function applyCloudConfigUI(c) {
   document.getElementById('clAutoWatch').checked = !!c.auto_publish_on_watch;
   document.getElementById('clAutoFull').checked = !!c.auto_publish_on_full_crawl;
   document.getElementById('clPushUnchanged').checked = !!c.push_even_if_unchanged;
+  document.getElementById('clMergeRemote').checked = c.merge_with_remote !== false;
+  if (c.user_data_dir) {
+    document.getElementById('clDataDirText').textContent = c.user_data_dir;
+  }
   const badge = document.getElementById('clTokenBadge');
   if (c.has_token) {
     badge.textContent = `🟢 已儲存金鑰 (${c.token_hint || 'OK'})`;
@@ -1770,7 +1780,7 @@ async function loadCloudPublishCfg() {
 
 async function cloudSaveConfig() {
   const msg = document.getElementById('clStatusMsg');
-  msg.textContent = '⏳ 正在儲存設定至本機 data/cloud_sync.json...';
+  msg.textContent = '⏳ 正在儲存設定至系統永久資料夾...';
   try {
     const payload = {
       repo: document.getElementById('clRepo').value.trim(),
@@ -1780,6 +1790,7 @@ async function cloudSaveConfig() {
       auto_publish_on_watch: document.getElementById('clAutoWatch').checked,
       auto_publish_on_full_crawl: document.getElementById('clAutoFull').checked,
       push_even_if_unchanged: document.getElementById('clPushUnchanged').checked,
+      merge_with_remote: document.getElementById('clMergeRemote').checked,
     };
     const r = await fetch('/api/cloud/config', {
       method: 'POST',
@@ -1791,7 +1802,7 @@ async function cloudSaveConfig() {
     document.getElementById('clToken').value = '';
     applyCloudConfigUI(d.config);
     msg.textContent = d.config.has_token
-      ? '✅ 設定已儲存至本機（下次重開免重填；定時監視與 Webhook 各自獨立運作）'
+      ? '✅ 設定已永久儲存於本機系統資料夾（日後升級新版免重填；Webhook 獨立運作）'
       : '✅ 設定已儲存（提醒：尚未填入 GitHub Token，暫無法推送至線上）';
   } catch (e) {
     msg.textContent = '❌ ' + e.message;
@@ -1843,7 +1854,7 @@ async function cloudPublishNow() {
   const token = document.getElementById('clToken').value.trim();
   const note = document.getElementById('clNote').value.trim();
   btn.disabled = true;
-  msg.textContent = '⏳ 正在壓縮並原子推送至 GitHub 公開檢視網站...';
+  msg.textContent = '⏳ 正在執行線上／線下嚴格去重驗證並推送至 GitHub...';
   try {
     const r = await fetch('/api/cloud/publish', {
       method: 'POST',
@@ -1854,7 +1865,9 @@ async function cloudPublishNow() {
     if (!r.ok) throw new Error(d.detail || '推送失敗');
     document.getElementById('clToken').value = '';
     if (d.config) applyCloudConfigUI(d.config);
-    msg.textContent = `✅ 推播成功！Commit ${d.commit_sha}（${d.meta.total_announcements} 筆，約 30~60 秒線上公開網站自動更新）`;
+    msg.textContent = d.skipped_identical
+      ? `✅ ${d.message}`
+      : `✅ ${d.message}（約 30 秒線上靜態站更新，重整網頁即可見）`;
   } catch (e) {
     msg.textContent = '❌ ' + e.message;
   } finally {

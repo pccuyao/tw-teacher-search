@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from .classifier import _is_shared_list_url, canonical_title_key, clean_announcement_title
+from .dedup import canonical_content_key, canonical_url_key
 from .models import Announcement, CrawlStatus, SiteCrawlReport
 
 MAX_HISTORY_EVENTS = 600
@@ -46,16 +47,17 @@ def _parse_iso(ts: str) -> Optional[_dt.datetime]:
 
 
 def announcement_key(ann: Announcement) -> str:
-    """為單則公告建立穩定的唯一識別鍵，供跨次掃描比對新增與更新。"""
-    url = (ann.url or "").strip()
-    if url and url.lower().startswith(("http://", "https://")) and not _is_shared_list_url(url):
-        # 去除常見追蹤參數與尾端斜線
-        norm_u = url.split("#", 1)[0].rstrip("/")
-        return f"url:{norm_u.lower()}"
+    """為單則公告建立嚴謹正規化唯一識別鍵（統一 http/https、去除 www 與雜訊參數、標準化校名與標題）。"""
+    ukey = canonical_url_key(ann.url or "")
+    if ukey:
+        return f"url:{ukey}"
+    ckey = canonical_content_key(ann)
+    if ckey:
+        return f"content:{ckey}"
     city = (ann.city or "").replace("台", "臺").strip()
     school = (ann.school_name or "").strip()
-    ckey = canonical_title_key(ann.title or "")
-    return f"title:{city}|{school}|{ckey}"
+    tkey = canonical_title_key(ann.title or "")
+    return f"title:{city}|{school}|{tkey}"
 
 
 def announcement_fingerprint(ann: Announcement) -> str:
@@ -154,6 +156,13 @@ class ChangeTracker:
                 ),
                 encoding="utf-8",
             )
+            import os as _os
+
+            if _os.name != "nt":
+                try:
+                    _os.chmod(self.state_path, 0o600)
+                except Exception:
+                    pass
             self.history_path.write_text(
                 json.dumps(
                     {
