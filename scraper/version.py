@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-APP_VERSION = "5.18.0"
-APP_VERSION_TAG = "v5.18"
+APP_VERSION = "5.19.0"
+APP_VERSION_TAG = "v5.19"
 BUILD_DATE = "2026-12-27"
 
 # 跨版本資料自洽版本常數

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.18）</title>
+  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.19）</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -135,7 +135,13 @@
       transition: width 0.18s ease-out;
     }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.18） ---------- */
+    .adv-panel {
+      margin-top: 10px; padding: 12px; border-radius: 10px;
+      background: var(--sub); border: 1px dashed var(--border);
+    }
+    .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.19） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 28px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -146,7 +152,7 @@
       .tabs { gap: 6px; margin-bottom: 10px; padding-bottom: 4px; }
       .tab-btn { padding: 8px 12px; font-size: 12.5px; min-height: 38px; }
       .card, .pdf-card { padding: 12px; border-radius: 10px; margin-bottom: 10px; }
-      .grid { grid-template-columns: 1fr; gap: 10px; }
+      .grid, .adv-grid { grid-template-columns: 1fr; gap: 10px; }
       .kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
       .kpi { padding: 10px; }
       .kpi .k-val { font-size: 1.12rem; }
@@ -154,6 +160,7 @@
       input[type="text"], input[type="date"], select { font-size: 16px; min-height: 40px; }
       .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
       .chip { padding: 6px 11px; font-size: 12.5px; }
+      .subj-domain-list { max-height: 215px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-right: 2px; }
       .subj-domain-row { flex-direction: column; gap: 5px; padding: 7px 8px; }
       .subj-domain-lbl { min-width: 0; padding-top: 0; font-size: 12.5px; }
       .subj-domain-chips .chip { padding: 5px 10px; font-size: 12.5px; }
@@ -198,7 +205,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.18）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.19）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -288,19 +295,11 @@
           <div class="chips" id="typeChips"></div>
         </div>
         <div>
-          <label class="ft" for="semInput">3. 學期別（例：115-2、115-1、115）</label>
-          <input id="semInput" type="text" value="115-2" placeholder="輸入 115-2 或留空不限" oninput="scheduleSearch()" />
-          <div style="font-size:11px;color:var(--muted);margin-top:4px;">判定原則：公告／考試日 4~9 月＝上學期（含全學年至 7/31），12~3 月＝下學期</div>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:4px;cursor:pointer;">
-            <input id="strictSem" type="checkbox" onchange="runSearch(0)" /> 嚴格篩選（僅限明確標註或符合公告／考試月份）
-          </label>
-        </div>
-        <div>
-          <label class="ft" for="citySel">4. 限定縣市</label>
+          <label class="ft" for="citySel">3. 限定縣市</label>
           <select id="citySel" onchange="runSearch(0)"><option value="">全台灣（不限縣市）</option></select>
         </div>
         <div>
-          <label class="ft" for="ownSel">5. 公私立別</label>
+          <label class="ft" for="ownSel">4. 公私立別</label>
           <select id="ownSel" onchange="runSearch(0)">
             <option value="全部">公私立全部</option>
             <option value="公立">僅公立</option>
@@ -308,44 +307,21 @@
           </select>
         </div>
         <div>
-          <label class="ft" for="kwInput">6. 標題／校名關鍵字</label>
+          <label class="ft" for="kwInput">5. 標題／校名關鍵字</label>
           <input id="kwInput" type="text" placeholder="輸入校名或任意字詞..." oninput="scheduleSearch()" />
-        </div>
-        <div style="display:flex;flex-direction:column;justify-content:space-between;">
-          <label class="ft">7. 資料信效度與進階顯示</label>
-          <select id="minConfSel" onchange="runSearch(0)" style="margin-bottom:5px;">
-            <option value="">信效度：不限（A+B+C）</option>
-            <option value="B">信效度：中高以上（A+B 級）</option>
-            <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
-          </select>
-          <select id="freshTierSel" onchange="runSearch(0)" style="margin-bottom:5px;" title="所有歷史資料皆完整保留並自動升級，可隨時一鍵切回歷史封存">
-            <option value="current" selected>🟢 現行＋近期（預設優先現行）</option>
-            <option value="active">⚡ 僅看現行</option>
-            <option value="all">📦 全部（含歷史封存）</option>
-            <option value="archive">📦 僅看歷史封存</option>
-          </select>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
-            <input id="incRes" type="checkbox" onchange="runSearch(0)" /> 包含已放榜／錄取名單公告
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
-            <input id="excKinder" type="checkbox" checked onchange="runSearch(0)" /> 排除純附設幼兒園公告
-          </label>
-          <div style="margin-top:6px;">
-            <button class="btn" onclick="resetFilters()">↺ 重設條件</button>
-          </div>
         </div>
       </div>
 
-      <!-- 8. 科別設定（十二年國教八大領域＋技術型高中 15 群科，按領域編排按鈕＋可自由輸入） -->
+      <!-- 6. 科別設定（預設僅顯示八大領域，技職 15 群科改為獨立切換，不干擾手機版型） -->
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
-        <label class="ft" for="subjInput">8. 📚 科別設定（可自由輸入空白分隔，或依十二年國教領域／技高 15 群科點選按鈕，可複選）</label>
-        <input id="subjInput" type="text" placeholder="留空不限科別；可手動輸入任意科別，或點選下方十二年國教領域／群科按鈕..." oninput="syncSubjectPicker('subjPickerMain','subjInput'); scheduleSearch()" />
+        <label class="ft" for="subjInput">6. 📚 科別設定（可自由輸入空白分隔，或點選八大領域按鈕；技職 15 群科請點下方切換）</label>
+        <input id="subjInput" type="text" placeholder="留空不限科別；可手動輸入任意科別，或點選下方領域按鈕..." oninput="syncSubjectPicker('subjPickerMain','subjInput'); scheduleSearch()" />
         <div id="subjPickerMain" class="subj-picker"></div>
       </div>
 
-      <!-- 9. 公告日期篩選與結果排列 -->
+      <!-- 7. 公告日期篩選與結果排列 -->
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
-        <label class="ft">9. 📅 公告日期篩選與結果排列</label>
+        <label class="ft">7. 📅 公告日期篩選與結果排列</label>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <div class="chips" id="dateQuickChips">
             <span class="chip on" data-days="" onclick="applyDatePreset(this,'')">不限日期</span>
@@ -374,22 +350,61 @@
         </div>
       </div>
 
-      <!-- 步驟三（手動啟用）：篩選後手動啟動 PDF 簡章內文檢索 -->
-      <div class="pdf-card" id="pdfOfflineCard" style="margin-top:12px;margin-bottom:0;">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+      <!-- 進階設定折疊按鈕（學期 115-2 嚴格・信效度／分層・PDF 檢索預設收納，有需要再打開） -->
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+        <button type="button" class="btn" id="advSettingsToggleBtn" onclick="toggleAdvancedSettings()">⚙️ 進階設定（預設 115-2 嚴格・信效度・分層・PDF 檢索） ▾</button>
+        <button type="button" class="btn" onclick="resetFilters()">↺ 重設條件</button>
+      </div>
+
+      <div id="advancedSettingsPanel" class="adv-panel hidden">
+        <div class="adv-grid">
           <div>
-            <strong style="color:#9333ea;">📑 步驟三（選用・手動啟用）：PDF 簡章內文檢索（針對目前篩選結果）</strong>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px;">一般篩選僅比對標題與網頁內文；完成上方篩選後，按下下方按鈕才會進一步比對簡章 PDF 內文並高亮摘錄。</div>
+            <label class="ft" for="semInput">學期別（例：115-2、115-1、115）</label>
+            <input id="semInput" type="text" value="115-2" placeholder="輸入 115-2 或留空不限" oninput="updateAdvToggleLabel(); scheduleSearch()" />
+            <div style="font-size:11px;color:var(--muted);margin-top:4px;">判定原則：公告／考試日 4~9 月＝上學期（含全學年至 7/31），12~3 月＝下學期</div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:4px;cursor:pointer;">
+              <input id="strictSem" type="checkbox" checked onchange="updateAdvToggleLabel(); runSearch(0)" /> 嚴格篩選（僅限明確標註或符合公告／考試月份）
+            </label>
           </div>
-          <span class="pill" id="pdfOfflineBadge" style="border-color:#9333ea;color:#9333ea;">未啟用（待手動啟動）</span>
+          <div style="display:flex;flex-direction:column;justify-content:space-between;">
+            <label class="ft">資料信效度與進階顯示</label>
+            <select id="minConfSel" onchange="runSearch(0)" style="margin-bottom:5px;">
+              <option value="">信效度：不限（A+B+C）</option>
+              <option value="B">信效度：中高以上（A+B 級）</option>
+              <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
+            </select>
+            <select id="freshTierSel" onchange="runSearch(0)" style="margin-bottom:5px;" title="所有歷史資料皆完整保留並自動升級，可隨時一鍵切回歷史封存">
+              <option value="current" selected>🟢 現行＋近期（預設優先現行）</option>
+              <option value="active">⚡ 僅看現行</option>
+              <option value="all">📦 全部（含歷史封存）</option>
+              <option value="archive">📦 僅看歷史封存</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
+              <input id="incRes" type="checkbox" onchange="runSearch(0)" /> 包含已放榜／錄取名單公告
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
+              <input id="excKinder" type="checkbox" checked onchange="runSearch(0)" /> 排除純附設幼兒園公告
+            </label>
+          </div>
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
-          <input id="pdfOfflineInput" type="text" placeholder="輸入要在 PDF 簡章中檢索的科別／關鍵字（留空則沿用上方科別與關鍵字）..." style="flex:1;min-width:240px;" />
-          <button class="qbtn" onclick="setPdfOffline('表藝')">表藝</button>
-          <button class="qbtn" onclick="setPdfOffline('視藝')">視藝</button>
-          <button class="qbtn" onclick="setPdfOffline('音樂')">音樂</button>
-          <button class="btn btn-arts" id="btnRunPdfOffline" onclick="runPdfOfflineSearch()">📑 手動啟動 PDF 內文檢索</button>
-          <button class="btn hidden" id="btnClearPdfOffline" onclick="clearPdfOfflineSearch()">✖ 結束 PDF 檢索</button>
+
+        <!-- 步驟三（選用・手動啟用）：篩選後手動啟動 PDF 簡章內文檢索 -->
+        <div class="pdf-card" id="pdfOfflineCard" style="margin-top:12px;margin-bottom:0;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <strong style="color:#9333ea;">📑 步驟三（選用・手動啟用）：PDF 簡章內文檢索（針對目前篩選結果）</strong>
+              <div style="font-size:12px;color:var(--muted);margin-top:2px;">一般篩選僅比對標題與網頁內文；完成上方篩選後，按下下方按鈕才會進一步比對簡章 PDF 內文並高亮摘錄。</div>
+            </div>
+            <span class="pill" id="pdfOfflineBadge" style="border-color:#9333ea;color:#9333ea;">未啟用（待手動啟動）</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+            <input id="pdfOfflineInput" type="text" placeholder="輸入要在 PDF 簡章中檢索的科別／關鍵字（留空則沿用上方科別與關鍵字）..." style="flex:1;min-width:240px;" />
+            <button class="qbtn" onclick="setPdfOffline('表藝')">表藝</button>
+            <button class="qbtn" onclick="setPdfOffline('視藝')">視藝</button>
+            <button class="qbtn" onclick="setPdfOffline('音樂')">音樂</button>
+            <button class="btn btn-arts" id="btnRunPdfOffline" onclick="runPdfOfflineSearch()">📑 手動啟動 PDF 內文檢索</button>
+            <button class="btn hidden" id="btnClearPdfOffline" onclick="clearPdfOfflineSearch()">✖ 結束 PDF 檢索</button>
+          </div>
         </div>
       </div>
       </div>
@@ -741,6 +756,7 @@ function setSubj(val) {
 }
 
 const _SUBJ_PICKER_MODES = {};
+const _SUBJ_PICKER_COLLAPSED = {};
 const _SUBJ_PICKER_META = {};
 
 function _parseSubjList(raw) {
@@ -748,7 +764,14 @@ function _parseSubjList(raw) {
 }
 
 function setSubjectPickerMode(containerId, mode) {
-  _SUBJ_PICKER_MODES[containerId] = mode;
+  _SUBJ_PICKER_MODES[containerId] = mode === "vocational" ? "vocational" : "general";
+  _SUBJ_PICKER_COLLAPSED[containerId] = false;
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (meta) buildSubjectPicker(containerId, meta.inputId, meta.onChange);
+}
+
+function toggleSubjectPickerBody(containerId) {
+  _SUBJ_PICKER_COLLAPSED[containerId] = !_SUBJ_PICKER_COLLAPSED[containerId];
   const meta = _SUBJ_PICKER_META[containerId];
   if (meta) buildSubjectPicker(containerId, meta.inputId, meta.onChange);
 }
@@ -795,23 +818,22 @@ function buildSubjectPicker(containerId, inputId, onChange) {
   const box = document.getElementById(containerId);
   if (!box) return;
   _SUBJ_PICKER_META[containerId] = { inputId, onChange };
-  const mode = _SUBJ_PICKER_MODES[containerId] || "general";
-  const groups = mode === "all"
-    ? CURRICULUM_GROUPS
-    : CURRICULUM_GROUPS.filter(g => g.category === mode);
+  const mode = _SUBJ_PICKER_MODES[containerId] === "vocational" ? "vocational" : "general";
+  const collapsed = !!_SUBJ_PICKER_COLLAPSED[containerId];
+  const groups = CURRICULUM_GROUPS.filter(g => g.category === mode);
   box.innerHTML = `
     <div class="subj-picker-head">
       <div class="subj-cat-tabs">
-        <button type="button" class="subj-cat-btn ${mode === "general" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','general')">📚 八大領域＋一般／特教</button>
-        <button type="button" class="subj-cat-btn ${mode === "vocational" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','vocational')">🔧 技術型高中 15 群科</button>
-        <button type="button" class="subj-cat-btn ${mode === "all" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','all')">📋 全部展開（24類）</button>
+        <button type="button" class="subj-cat-btn ${mode === "general" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','general')">📚 八大領域</button>
+        <button type="button" class="subj-cat-btn ${mode === "vocational" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','vocational')">🔧 切換技職 15 群科</button>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <span class="subj-sel-cnt" style="font-size:11.5px;color:var(--muted);">可複選或手動輸入</span>
+        <button type="button" class="subj-cat-btn" onclick="toggleSubjectPickerBody('${containerId}')">${collapsed ? "🔽 展開按鈕" : "🔼 收合按鈕"}</button>
         <button type="button" class="subj-cat-btn" onclick="clearSubjectPicker('${containerId}')">✖ 清除科別</button>
       </div>
     </div>
-    <div class="subj-domain-list">
+    <div class="subj-domain-list${collapsed ? " hidden" : ""}">
       ${groups.map(g => `
         <div class="subj-domain-row">
           <div class="subj-domain-lbl">${g.icon} ${esc(g.name)}</div>
@@ -824,7 +846,28 @@ function buildSubjectPicker(containerId, inputId, onChange) {
   syncSubjectPicker(containerId, inputId);
 }
 
+function updateAdvToggleLabel() {
+  const btn = document.getElementById("advSettingsToggleBtn");
+  const panel = document.getElementById("advancedSettingsPanel");
+  if (!btn || !panel) return;
+  const open = !panel.classList.contains("hidden");
+  const sem = (document.getElementById("semInput")?.value || "").trim() || "不限學期";
+  const strict = !!document.getElementById("strictSem")?.checked;
+  const semLabel = sem === "不限學期" ? "不限學期" : `${sem}${strict ? " 嚴格" : ""}`;
+  btn.textContent = open
+    ? `🔼 收合進階設定（目前：${semLabel}）`
+    : `⚙️ 進階設定（目前：${semLabel}・信效度・分層・PDF 檢索） ▾`;
+}
+
+function toggleAdvancedSettings() {
+  const panel = document.getElementById("advancedSettingsPanel");
+  if (!panel) return;
+  panel.classList.toggle("hidden");
+  updateAdvToggleLabel();
+}
+
 buildSubjectPicker("subjPickerMain", "subjInput", () => runSearch(0));
+updateAdvToggleLabel();
 
 function fmtDateIso(dt) {
   const y = dt.getFullYear();
@@ -907,9 +950,10 @@ function resetFilters() {
   LEVELS.forEach(l => selLevels.add(l));
   TYPES.forEach(t => selTypes.add(t.val));
   document.getElementById("semInput").value = "115-2";
-  document.getElementById("strictSem").checked = false;
+  document.getElementById("strictSem").checked = true;
   document.getElementById("subjInput").value = "";
-  syncSubjectPicker("subjPickerMain", "subjInput");
+  _SUBJ_PICKER_MODES["subjPickerMain"] = "general";
+  buildSubjectPicker("subjPickerMain", "subjInput", () => runSearch(0));
   document.getElementById("citySel").value = "";
   document.getElementById("ownSel").value = "全部";
   document.getElementById("kwInput").value = "";
@@ -925,6 +969,7 @@ function resetFilters() {
   const allChip = document.querySelector('#dateQuickChips .chip[data-days=""]');
   if (allChip) allChip.classList.add("on");
   document.getElementById("pdfOfflineInput").value = "";
+  updateAdvToggleLabel();
   renderChips();
   runSearch(0);
 }
