@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.10）</title>
+  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.11）</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
       --fg: #0f172a; --muted: #475569; --primary: #0284c7; --primary-h: #0369a1;
-      --ok: #059669; --warn: #d97706; --err: #dc2626; --link: #0284c7;
+      --ok: #059669; --warn: #d97706; --err: #dc2626; --link: #0284c7; --arts: #9333ea;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #0f172a; --card: #1e293b; --sub: #162033; --border: #334155;
         --fg: #f1f5f9; --muted: #94a3b8; --primary: #38bdf8; --primary-h: #0ea5e9;
-        --ok: #34d399; --warn: #fbbf24; --err: #f87171; --link: #38bdf8;
+        --ok: #34d399; --warn: #fbbf24; --err: #f87171; --link: #38bdf8; --arts: #c084fc;
       }
     }
     * { box-sizing: border-box; }
@@ -46,6 +46,18 @@
       border: 1px solid var(--border); background: var(--sub); color: var(--muted); cursor: pointer; user-select: none;
     }
     .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .chip-arts { border-color: var(--arts); color: var(--arts); }
+    .chip-arts.on { background: var(--arts); color: #fff; border-color: var(--arts); }
+    .subj-picker { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--sub); padding: 9px 10px; }
+    .subj-picker-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+    .subj-cat-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+    .subj-cat-btn { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; }
+    .subj-cat-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .subj-domain-list { display: flex; flex-direction: column; gap: 6px; }
+    .subj-domain-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding: 5px 8px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); }
+    .subj-domain-lbl { font-size: 12px; font-weight: 700; color: var(--fg); min-width: 145px; padding-top: 3px; flex-shrink: 0; }
+    .subj-domain-chips { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
+    .subj-domain-chips .chip { padding: 3px 9px; font-size: 12px; }
     input[type="text"], select {
       width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--sub); color: var(--fg); font-size: 13px;
@@ -123,7 +135,7 @@
       transition: width 0.18s ease-out;
     }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.9） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.11） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 28px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -142,6 +154,10 @@
       input[type="text"], input[type="date"], select { font-size: 16px; min-height: 40px; }
       .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
       .chip { padding: 6px 11px; font-size: 12.5px; }
+      .subj-domain-row { flex-direction: column; gap: 5px; padding: 7px 8px; }
+      .subj-domain-lbl { min-width: 0; padding-top: 0; font-size: 12.5px; }
+      .subj-domain-chips .chip { padding: 5px 10px; font-size: 12.5px; }
+      .subj-cat-btn { padding: 6px 10px; min-height: 34px; }
       .qbtn { padding: 5px 9px; font-size: 12.5px; }
       .actions { flex-direction: column; align-items: stretch; gap: 8px; }
       .actions > div { width: 100%; }
@@ -182,7 +198,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.10）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.11）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -280,28 +296,11 @@
           </label>
         </div>
         <div>
-          <label class="ft" for="subjInput">4. 科別（空白分隔，自動展開同義詞）</label>
-          <input id="subjInput" type="text" placeholder="例：數學 英文 國文 物理 理化 特教 資訊 電機" oninput="scheduleSearch()" />
-          <div class="quick-row">
-            <button class="qbtn" onclick="setSubj('表藝')">表藝</button>
-            <button class="qbtn" onclick="setSubj('視藝')">視藝</button>
-            <button class="qbtn" onclick="setSubj('音樂')">音樂</button>
-            <button class="qbtn" onclick="setSubj('藝能科')">藝能科</button>
-            <button class="qbtn" onclick="setSubj('數學')">數學</button>
-            <button class="qbtn" onclick="setSubj('英文')">英文</button>
-            <button class="qbtn" onclick="setSubj('國文')">國文</button>
-            <button class="qbtn" onclick="setSubj('物理')">物理</button>
-            <button class="qbtn" onclick="setSubj('特教')">特教</button>
-            <button class="qbtn" onclick="setSubj('資訊')">資訊</button>
-            <button class="qbtn" onclick="setSubj('')">清除</button>
-          </div>
-        </div>
-        <div>
-          <label class="ft" for="citySel">5. 限定縣市</label>
+          <label class="ft" for="citySel">4. 限定縣市</label>
           <select id="citySel" onchange="runSearch(0)"><option value="">全台灣（不限縣市）</option></select>
         </div>
         <div>
-          <label class="ft" for="ownSel">6. 公私立別</label>
+          <label class="ft" for="ownSel">5. 公私立別</label>
           <select id="ownSel" onchange="runSearch(0)">
             <option value="全部">公私立全部</option>
             <option value="公立">僅公立</option>
@@ -309,11 +308,11 @@
           </select>
         </div>
         <div>
-          <label class="ft" for="kwInput">7. 標題／校名關鍵字</label>
+          <label class="ft" for="kwInput">6. 標題／校名關鍵字</label>
           <input id="kwInput" type="text" placeholder="輸入校名或任意字詞..." oninput="scheduleSearch()" />
         </div>
         <div style="display:flex;flex-direction:column;justify-content:space-between;">
-          <label class="ft">8. 資料信效度與進階顯示</label>
+          <label class="ft">7. 資料信效度與進階顯示</label>
           <select id="minConfSel" onchange="runSearch(0)" style="margin-bottom:5px;">
             <option value="">信效度：不限（A+B+C）</option>
             <option value="B">信效度：中高以上（A+B 級）</option>
@@ -332,6 +331,13 @@
             <button class="btn" onclick="resetFilters()">↺ 重設條件</button>
           </div>
         </div>
+      </div>
+
+      <!-- 8. 科別設定（十二年國教八大領域＋技術型高中 15 群科，按領域編排按鈕＋可自由輸入） -->
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <label class="ft" for="subjInput">8. 📚 科別設定（可自由輸入空白分隔，或依十二年國教領域／技高 15 群科點選按鈕，可複選）</label>
+        <input id="subjInput" type="text" placeholder="留空不限科別；可手動輸入任意科別，或點選下方十二年國教領域／群科按鈕..." oninput="syncSubjectPicker('subjPickerMain','subjInput'); scheduleSearch()" />
+        <div id="subjPickerMain" class="subj-picker"></div>
       </div>
 
       <!-- 9. 公告日期篩選與結果排列 -->
@@ -541,57 +547,10 @@ let PENDING_META = null;
 let CHIPS_RENDERED = false;
 let POLL_TIMER = null;
 
-const SUBJECT_SYNONYMS = {
-  "普通":["普通班","普通科","一般領域","一般類科","一般教師","級任","導師","包班"],
-  "國文":["國文","國語","國文科","國語科"],
-  "國語":["國語","國文","國語科","國文科"],
-  "英文":["英文","英語","英文科","英語科","應用英語","應用外語"],
-  "英語":["英語","英文","英語科","英文科","應用英語","應用外語"],
-  "雙語":["雙語","雙語教師","雙語專長","CLIL"],
-  "數學":["數學","數學科","數理","數學領域"],
-  "自然":["自然","自然科學","自然與生活科技","理化","生物","物理","化學","地球科學","地科"],
-  "理化":["理化","理化科","物理","化學"],
-  "物理":["物理","物理科"],
-  "化學":["化學","化學科","化工"],
-  "生物":["生物","生物科","生命科學"],
-  "地科":["地球科學","地科","地球科學科"],
-  "社會":["社會","歷史","地理","公民","社會領域"],
-  "歷史":["歷史","歷史科"],
-  "地理":["地理","地理科"],
-  "公民":["公民","公民與社會","公民科"],
-  "資訊":["資訊科","資訊科技","資訊專長","電腦科","資料處理","資處","(資訊)","資訊代理","資訊代課","資訊兼任"],
-  "生活科技":["生活科技","生活科技科","生科"],
-  "科技":["科技領域","資訊科技","生活科技"],
-  "體育":["體育","體育科","專長體育"],
-  "健康":["健康教育","健教","健康教育科"],
-  "健體":["健康與體育","健體","體育","健康教育"],
-  "音樂":["音樂","音樂科","聲樂","器樂","國樂","管樂","弦樂"],
-  "視藝":["視藝","視覺藝術","美術","美勞","視覺藝術科","美術科","廣設","廣告設計","美工","多媒體設計"],
-  "視覺藝術":["視覺藝術","視藝","美術","美勞","視覺藝術科","美術科"],
-  "美術":["美術","視藝","視覺藝術","美勞","美術科","廣設","廣告設計","美工","多媒體設計"],
-  "表藝":["表藝","表演藝術","表演藝術科","戲劇","舞蹈","劇場"],
-  "表演藝術":["表演藝術","表藝","表演藝術科","戲劇","舞蹈","劇場"],
-  "藝術":["藝術","表藝","表演藝術","視藝","視覺藝術","美術","音樂","藝術領域","藝術與人文"],
-  "藝能科":["藝能","藝能科","表藝","表演藝術","視藝","視覺藝術","美術","音樂","體育","家政","童軍","輔導活動","生活科技","資訊科技"],
-  "輔導":["專任輔導","專輔","輔導活動","輔導科","輔導教師","輔導老師","代理輔導","代課輔導","兼任輔導","(輔導)","輔導專長"],
-  "童軍":["童軍","童軍教育","童軍科"],
-  "家政":["家政","家政科","幼保","服裝科","服裝設計"],
-  "綜合活動":["綜合活動","輔導活動","童軍","家政"],
-  "特教":["特教","特殊教育","身心障礙","身障","資源班","資優","巡迴輔導","學前特教"],
-  "本土語":["本土語","閩南語","臺語","台語","客家語","客語","原住民族語","族語","臺灣手語"],
-  "全民國防":["全民國防","國防教育","軍訓"],
-  "電機":["電機","電機科","冷凍空調","控制科","水電"],
-  "電子":["電子","電子科","資訊科","微電腦"],
-  "機械":["機械","機械科","製圖","模具","板金","汽車","機電"],
-  "汽車":["汽車","汽車科","動力機械","飛機修護"],
-  "土木":["土木","建築","測量","室內設計","空間設計"],
-  "商經":["商業經營","商經","會計","國貿","電子商務","資料處理"],
-  "餐飲":["餐飲","餐飲管理","烘焙","觀光","食品","廚藝"],
-  "設計":["廣告設計","廣設","多媒體","室內設計","美工","時尚造形","美容","美髮"],
-  "農藝":["農業","農藝","園藝","畜產","森林","農場經營","食品加工"],
-  "海事":["航海","輪機","水產","養殖","漁業","航運"],
-  "護理":["護理","幼保","幼兒保育","照顧服務","長照"]
-};
+// /* __CURRICULUM_DATA_START__ */
+const CURRICULUM_GROUPS = [{"id": "lang", "category": "general", "icon": "📖", "name": "語文領域", "items": [{"val": "國文", "label": "國文／國語"}, {"val": "英文", "label": "英文／英語"}, {"val": "本土語", "label": "本土語（全）"}, {"val": "閩南語", "label": "閩南語（臺語）"}, {"val": "客語", "label": "客家語"}, {"val": "原住民族語", "label": "原住民族語"}, {"val": "臺灣手語", "label": "臺灣手語"}, {"val": "新住民語", "label": "新住民語"}, {"val": "第二外語", "label": "第二外語（日韓德法西）"}, {"val": "雙語", "label": "雙語專長"}]}, {"id": "math", "category": "general", "icon": "📐", "name": "數學領域", "items": [{"val": "數學", "label": "數學"}]}, {"id": "social", "category": "general", "icon": "🌍", "name": "社會領域", "items": [{"val": "社會", "label": "社會（全）"}, {"val": "歷史", "label": "歷史"}, {"val": "地理", "label": "地理"}, {"val": "公民", "label": "公民與社會"}]}, {"id": "science", "category": "general", "icon": "🔬", "name": "自然科學領域", "items": [{"val": "自然", "label": "自然（全）"}, {"val": "理化", "label": "理化"}, {"val": "物理", "label": "物理"}, {"val": "化學", "label": "化學"}, {"val": "生物", "label": "生物"}, {"val": "地科", "label": "地球科學"}]}, {"id": "arts", "category": "general", "icon": "🎨", "name": "藝術領域", "accent": "arts", "items": [{"val": "藝術", "label": "藝術（全）"}, {"val": "音樂", "label": "音樂"}, {"val": "視藝", "label": "視藝／美術"}, {"val": "表藝", "label": "表藝（表演藝術）"}, {"val": "藝術生活", "label": "藝術生活"}, {"val": "藝能科", "label": "藝能科（綜合）"}]}, {"id": "integrative", "category": "general", "icon": "🧭", "name": "綜合活動領域", "items": [{"val": "綜合活動", "label": "綜合活動（全）"}, {"val": "家政", "label": "家政"}, {"val": "童軍", "label": "童軍"}, {"val": "輔導", "label": "輔導／專輔"}, {"val": "生涯規劃", "label": "生涯規劃"}, {"val": "生命教育", "label": "生命教育"}]}, {"id": "tech", "category": "general", "icon": "💻", "name": "科技領域", "items": [{"val": "科技", "label": "科技（全）"}, {"val": "資訊", "label": "資訊科技"}, {"val": "生活科技", "label": "生活科技"}]}, {"id": "health_pe", "category": "general", "icon": "🏃", "name": "健康與體育領域", "items": [{"val": "健體", "label": "健體（全）"}, {"val": "體育", "label": "體育"}, {"val": "健康", "label": "健康教育／健康與護理"}]}, {"id": "common_sped", "category": "general", "icon": "🌱", "name": "一般／生活／特教／國防", "items": [{"val": "普通", "label": "普通班／導師"}, {"val": "生活課程", "label": "生活課程（低年級）"}, {"val": "特教", "label": "特教（身障／資源班）"}, {"val": "資優", "label": "資賦優異"}, {"val": "全民國防", "label": "全民國防教育"}]}, {"id": "v_mech", "category": "vocational", "icon": "⚙️", "name": "機械群", "items": [{"val": "機械群", "label": "機械群（全）"}, {"val": "機械", "label": "機械科"}, {"val": "製圖", "label": "電腦機械製圖"}, {"val": "模具", "label": "模具"}, {"val": "鑄造", "label": "鑄造"}, {"val": "板金", "label": "板金"}, {"val": "配管", "label": "配管"}, {"val": "機電", "label": "機電／生物產業機電"}, {"val": "機械木模", "label": "機械木模"}]}, {"id": "v_power", "category": "vocational", "icon": "🚗", "name": "動力機械群", "items": [{"val": "動力機械群", "label": "動力機械群（全）"}, {"val": "汽車", "label": "汽車科"}, {"val": "重機", "label": "重機科"}, {"val": "農業機械", "label": "農業機械"}, {"val": "軌道車輛", "label": "軌道車輛"}, {"val": "飛機修護", "label": "飛機修護"}]}, {"id": "v_ee", "category": "vocational", "icon": "⚡", "name": "電機與電子群", "items": [{"val": "電機電子群", "label": "電機電子群（全）"}, {"val": "電機", "label": "電機科"}, {"val": "電子", "label": "電子科"}, {"val": "資訊科", "label": "資訊科（技高）"}, {"val": "控制", "label": "控制科"}, {"val": "冷凍空調", "label": "冷凍空調"}, {"val": "航空電子", "label": "航空電子"}]}, {"id": "v_chem", "category": "vocational", "icon": "🧪", "name": "化工群", "items": [{"val": "化工群", "label": "化工群（全）"}, {"val": "化工", "label": "化工科"}, {"val": "紡織", "label": "紡織科"}, {"val": "染整", "label": "染整科"}]}, {"id": "v_civil", "category": "vocational", "icon": "🏗️", "name": "土木與建築群", "items": [{"val": "土木建築群", "label": "土木建築群（全）"}, {"val": "土木", "label": "土木科"}, {"val": "建築", "label": "建築科"}, {"val": "消防工程", "label": "消防工程"}, {"val": "空間測繪", "label": "空間測繪／測量"}]}, {"id": "v_biz", "category": "vocational", "icon": "💼", "name": "商業與管理群", "items": [{"val": "商業管理群", "label": "商管群（全）"}, {"val": "商經", "label": "商業經營"}, {"val": "會計", "label": "會計事務"}, {"val": "國際貿易", "label": "國際貿易"}, {"val": "資料處理", "label": "資料處理"}, {"val": "電子商務", "label": "電子商務"}, {"val": "流通管理", "label": "流通管理"}, {"val": "不動產事務", "label": "不動產事務"}, {"val": "農產行銷", "label": "農產行銷"}, {"val": "航運管理", "label": "航運管理"}]}, {"id": "v_fl", "category": "vocational", "icon": "🌐", "name": "外語群", "items": [{"val": "外語群", "label": "外語群（全）"}, {"val": "應用英語", "label": "應用英語"}, {"val": "應用日語", "label": "應用日語"}]}, {"id": "v_design", "category": "vocational", "icon": "🖌️", "name": "設計群", "items": [{"val": "設計群", "label": "設計群（全）"}, {"val": "廣告設計", "label": "廣告設計"}, {"val": "美工", "label": "美工科"}, {"val": "室內設計", "label": "室內／空間設計"}, {"val": "多媒體設計", "label": "多媒體設計／應用"}, {"val": "圖文傳播", "label": "圖文傳播"}, {"val": "家具木工", "label": "家具木工／設計"}, {"val": "金屬工藝", "label": "金屬工藝"}, {"val": "陶瓷工程", "label": "陶瓷工程"}]}, {"id": "v_agri", "category": "vocational", "icon": "🌾", "name": "農業群", "items": [{"val": "農業群", "label": "農業群（全）"}, {"val": "農場經營", "label": "農場經營／農藝"}, {"val": "園藝", "label": "園藝科"}, {"val": "森林", "label": "森林科"}, {"val": "造園", "label": "造園科"}, {"val": "畜產保健", "label": "畜產保健"}, {"val": "野生動物保育", "label": "野生動物保育"}]}, {"id": "v_food", "category": "vocational", "icon": "🍱", "name": "食品群", "items": [{"val": "食品群", "label": "食品群（全）"}, {"val": "食品加工", "label": "食品加工／食品科"}, {"val": "烘焙", "label": "烘焙科"}, {"val": "水產食品", "label": "水產食品"}]}, {"id": "v_home", "category": "vocational", "icon": "🧵", "name": "家政群", "items": [{"val": "家政群", "label": "家政群（全）"}, {"val": "服裝", "label": "服裝／流行服飾"}, {"val": "幼保", "label": "幼兒保育"}, {"val": "美容", "label": "美容／時尚造型"}, {"val": "照顧服務", "label": "照顧服務／長照"}, {"val": "時尚模特兒", "label": "時尚模特兒"}]}, {"id": "v_hosp", "category": "vocational", "icon": "🍽️", "name": "餐旅群", "items": [{"val": "餐旅群", "label": "餐旅群（全）"}, {"val": "餐飲管理", "label": "餐飲管理"}, {"val": "觀光事業", "label": "觀光事業"}]}, {"id": "v_aqua", "category": "vocational", "icon": "🐟", "name": "水產群", "items": [{"val": "水產群", "label": "水產群（全）"}, {"val": "漁業", "label": "漁業科"}, {"val": "水產養殖", "label": "水產養殖"}]}, {"id": "v_maritime", "category": "vocational", "icon": "⚓", "name": "海事群", "items": [{"val": "海事群", "label": "海事群（全）"}, {"val": "航海", "label": "航海科"}, {"val": "輪機", "label": "輪機科"}]}, {"id": "v_arts", "category": "vocational", "icon": "🎭", "name": "藝術群（技高）", "accent": "arts", "items": [{"val": "藝術群", "label": "藝術群（全）"}, {"val": "戲劇", "label": "戲劇／影劇"}, {"val": "舞蹈", "label": "舞蹈科"}, {"val": "電影電視", "label": "電影電視"}, {"val": "多媒體動畫", "label": "多媒體動畫"}, {"val": "西樂", "label": "西樂科"}, {"val": "國樂", "label": "國樂科"}, {"val": "時尚工藝", "label": "時尚工藝"}]}];
+const SUBJECT_SYNONYMS = {"普通": ["普通班", "普通科", "一般領域", "一般類科", "一般教師", "級任", "導師", "包班"], "生活課程": ["生活課程", "低年級生活", "生活科"], "特教": ["特教", "特殊教育", "身心障礙", "身障", "資源班", "巡迴輔導", "學前特教", "特教班"], "資優": ["資優", "資賦優異", "數理資優", "語文資優", "創造能力資優"], "全民國防": ["全民國防", "國防教育", "軍訓"], "國文": ["國文", "國語", "國文科", "國語科"], "國語": ["國語", "國文", "國語科", "國文科"], "英文": ["英文", "英語", "英文科", "英語科", "應用英語", "應用外語"], "英語": ["英語", "英文", "英語科", "英文科", "應用英語", "應用外語"], "雙語": ["雙語", "雙語教師", "雙語專長", "CLIL"], "本土語": ["本土語", "閩南語", "臺語", "台語", "客家語", "客語", "原住民族語", "族語", "臺灣手語", "台灣手語"], "閩南語": ["閩南語", "臺語", "台語", "台語文", "臺語文", "臺灣台語"], "客語": ["客家語", "客語", "客語文"], "原住民族語": ["原住民族語", "原住民語", "族語", "阿美語", "泰雅語", "排灣語", "布農語", "卑南語", "魯凱語", "鄒語", "賽夏語", "雅美語", "達悟語", "太魯閣語", "撒奇萊雅語", "賽德克語"], "臺灣手語": ["臺灣手語", "台灣手語", "手語"], "新住民語": ["新住民語", "越南語", "印尼語", "泰國語", "緬甸語", "柬埔寨語", "馬來語", "菲律賓語"], "第二外語": ["第二外語", "日語", "日文", "韓語", "韓文", "法語", "法文", "德語", "德文", "西班牙語", "西語"], "數學": ["數學", "數學科", "數理", "數學領域"], "社會": ["社會", "歷史", "地理", "公民", "社會領域"], "歷史": ["歷史", "歷史科"], "地理": ["地理", "地理科"], "公民": ["公民", "公民與社會", "公民科"], "自然": ["自然", "自然科學", "自然與生活科技", "理化", "生物", "物理", "化學", "地球科學", "地科"], "理化": ["理化", "理化科", "物理", "化學"], "物理": ["物理", "物理科"], "化學": ["化學", "化學科"], "生物": ["生物", "生物科", "生命科學"], "地科": ["地球科學", "地科", "地球科學科"], "藝術": ["藝術", "表藝", "表演藝術", "視藝", "視覺藝術", "美術", "音樂", "藝術領域", "藝術與人文", "藝術生活"], "音樂": ["音樂", "音樂科", "聲樂", "器樂", "國樂", "管樂", "弦樂", "西樂"], "視藝": ["視藝", "視覺藝術", "美術", "美勞", "視覺藝術科", "美術科", "廣設", "廣告設計", "美工", "多媒體設計"], "視覺藝術": ["視覺藝術", "視藝", "美術", "美勞", "視覺藝術科", "美術科"], "美術": ["美術", "視藝", "視覺藝術", "美勞", "美術科", "廣設", "廣告設計", "美工", "多媒體設計"], "表藝": ["表藝", "表演藝術", "表演藝術科", "戲劇", "舞蹈", "劇場"], "表演藝術": ["表演藝術", "表藝", "表演藝術科", "戲劇", "舞蹈", "劇場"], "藝術生活": ["藝術生活", "藝術生活科"], "藝能科": ["藝能", "藝能科", "表藝", "表演藝術", "視藝", "視覺藝術", "美術", "音樂", "體育", "家政", "童軍", "輔導活動", "生活科技", "資訊科技"], "綜合活動": ["綜合活動", "輔導活動", "童軍", "家政", "生涯規劃", "生命教育"], "輔導": ["專任輔導", "專輔", "輔導活動", "輔導科", "輔導教師", "輔導老師", "代理輔導", "代課輔導", "兼任輔導", "(輔導)", "輔導專長"], "童軍": ["童軍", "童軍教育", "童軍科"], "家政": ["家政", "家政科", "幼保", "服裝科", "服裝設計"], "生涯規劃": ["生涯規劃", "生涯規劃科"], "生命教育": ["生命教育", "生命教育科"], "科技": ["科技領域", "資訊科技", "生活科技"], "資訊": ["資訊科", "資訊科技", "資訊專長", "電腦科", "資料處理", "資處", "(資訊)", "資訊代理", "資訊代課", "資訊兼任"], "資訊科技": ["資訊科技", "資訊科", "資訊專長", "電腦科", "(資訊)"], "生活科技": ["生活科技", "生活科技科", "生科"], "健體": ["健康與體育", "健體", "體育", "健康教育", "健康與護理"], "體育": ["體育", "體育科", "專長體育"], "健康": ["健康教育", "健教", "健康教育科", "健康與護理", "護理科"], "機械群": ["機械群", "機械科", "機械製造", "鑄造科", "板金科", "機械木模", "配管科", "模具科", "機電科", "電腦機械製圖", "製圖科", "生物產業機電"], "機械": ["機械科", "機械加工", "機械製造", "機械群", "機電科", "(機械)", "機械代理", "機械代課"], "製圖": ["製圖科", "電腦機械製圖", "機械製圖"], "模具": ["模具科", "模具"], "鑄造": ["鑄造科", "鑄造"], "板金": ["板金科", "板金"], "配管": ["配管科", "配管"], "機電": ["機電科", "機電整合", "生物產業機電", "微電腦修護"], "機械木模": ["機械木模", "木模科"], "動力機械群": ["動力機械", "汽車科", "重機科", "農業機械", "軌道車輛", "飛機修護"], "動力機械": ["動力機械", "汽車科", "飛機修護", "重機科"], "汽車": ["汽車科", "汽車修護", "(汽車)", "動力機械"], "重機": ["重機科", "重型機械"], "農業機械": ["農業機械", "農機科"], "軌道車輛": ["軌道車輛", "軌道車輛科"], "飛機修護": ["飛機修護", "航空修護", "飛修科"], "電機電子群": ["電機電子", "電機科", "電子科", "資訊科", "控制科", "冷凍空調", "航空電子", "電機空調"], "電機": ["電機科", "電機空調", "冷凍空調", "水電技術", "(電機)", "電機代理", "電機代課"], "電子": ["電子科", "微電腦修護", "航空電子", "(電子)", "電子代理", "電子代課"], "資訊科": ["資訊科", "資訊技術", "電腦科"], "控制": ["控制科", "自動控制", "機電控制", "(控制)"], "冷凍空調": ["冷凍空調", "冷凍科", "空調科", "電機空調"], "航空電子": ["航空電子", "航電科"], "化工群": ["化工群", "化工科", "化學工程", "紡織科", "染整科"], "化工": ["化工科", "化學工程", "化工群", "(化工)"], "紡織": ["紡織科", "紡織工程"], "染整": ["染整科", "染整"], "土木建築群": ["土木建築", "土木科", "建築科", "消防工程", "空間測繪", "測量科"], "土木": ["土木科", "土木建築", "土木工程", "(土木)"], "建築": ["建築科", "建築製圖", "建築工程", "(建築)"], "消防工程": ["消防工程", "消防科"], "空間測繪": ["空間測繪", "測量科", "大地測量"], "商業管理群": ["商業與管理", "商管群", "商業經營", "商經科", "會計事務", "國際貿易", "國貿科", "資料處理", "資處科", "電子商務", "流通管理", "不動產事務", "農產行銷", "航運管理"], "商經": ["商業經營", "商經科", "商業概論", "商業管理"], "會計": ["會計科", "會計事務", "(會計)"], "國際貿易": ["國際貿易", "國貿科"], "資料處理": ["資料處理", "資處科"], "電子商務": ["電子商務", "電商科"], "流通管理": ["流通管理", "門市服務"], "不動產事務": ["不動產事務", "不動產科"], "農產行銷": ["農產行銷", "農產行銷科"], "航運管理": ["航運管理", "航運管理科"], "外語群": ["外語群", "應用英語", "應用外語", "應用日語", "應用日文"], "應用英語": ["應用英語", "應英科", "應用外語"], "應用日語": ["應用日語", "應用日文", "應日科", "日文科", "日語科"], "設計群": ["設計群", "廣告設計", "廣設科", "美工科", "室內空間設計", "室內設計", "圖文傳播", "多媒體設計", "多媒體應用", "家具木工", "家具設計", "金屬工藝", "陶瓷工程"], "設計": ["廣告設計", "廣設", "多媒體設計", "室內設計", "室內空間設計", "美工科", "圖文傳播", "家具設計"], "廣告設計": ["廣告設計", "廣設科", "廣設"], "美工": ["美工科", "美術工藝"], "室內設計": ["室內設計", "室內空間設計", "空間設計"], "多媒體設計": ["多媒體設計", "多媒體應用", "多媒體科"], "圖文傳播": ["圖文傳播", "印刷科"], "家具木工": ["家具木工", "家具設計", "木工科"], "金屬工藝": ["金屬工藝", "金工科"], "陶瓷工程": ["陶瓷工程", "陶工科"], "農業群": ["農業群", "農場經營", "農藝科", "園藝科", "森林科", "造園科", "畜產保健", "野生動物保育"], "農藝": ["農藝", "農場經營", "農業群", "園藝科", "畜產保健", "森林科"], "農場經營": ["農場經營", "農藝科", "農業經營"], "園藝": ["園藝科", "園藝"], "森林": ["森林科", "林業"], "造園": ["造園科", "造園景觀"], "畜產保健": ["畜產保健", "畜保科", "畜牧獸醫"], "野生動物保育": ["野生動物保育", "野保科"], "食品群": ["食品群", "食品加工", "食品科", "水產食品", "烘焙科"], "食品加工": ["食品加工", "食品科", "食品檢驗"], "烘焙": ["烘焙科", "烘焙食品", "西點烘焙"], "水產食品": ["水產食品", "水食科"], "家政群": ["家政群", "家政科", "服裝科", "流行服飾", "幼兒保育", "幼保科", "美容科", "時尚造型", "時尚造形", "時尚模特兒", "照顧服務"], "服裝": ["服裝科", "服裝設計", "流行服飾"], "幼保": ["幼保科", "幼兒保育"], "美容": ["美容科", "美髮科", "時尚造型", "時尚造形"], "照顧服務": ["照顧服務", "照服科", "長照科"], "時尚模特兒": ["時尚模特兒", "模特兒科"], "護理": ["護理科", "健康與護理", "照顧服務", "幼保科"], "餐旅群": ["餐旅群", "餐飲管理", "餐飲科", "觀光事業", "觀光科", "烘焙科"], "餐飲": ["餐飲", "餐飲管理", "烘焙", "觀光", "觀光事業", "廚藝"], "餐飲管理": ["餐飲管理", "餐飲科", "餐飲技術", "中餐烹調", "西餐烹調"], "觀光事業": ["觀光事業", "觀光科", "旅遊事務"], "水產群": ["水產群", "漁業科", "水產養殖", "養殖科"], "漁業": ["漁業科", "海洋漁業"], "水產養殖": ["水產養殖", "養殖科"], "海事群": ["海事群", "航海科", "輪機科", "海事水產"], "海事": ["航海科", "輪機科", "水產養殖", "漁業科", "航運管理"], "航海": ["航海科", "航海"], "輪機": ["輪機科", "輪機"], "藝術群": ["藝術群", "戲劇科", "影劇科", "舞蹈科", "音樂科", "西樂科", "國樂科", "美術科", "電影電視", "多媒體動畫", "表演藝術科", "時尚工藝"], "戲劇": ["戲劇科", "影劇科", "劇場藝術"], "舞蹈": ["舞蹈科", "舞蹈"], "電影電視": ["電影電視", "影視科", "廣播電視"], "多媒體動畫": ["多媒體動畫", "動畫科"], "西樂": ["西樂科", "西樂"], "國樂": ["國樂科", "國樂"], "時尚工藝": ["時尚工藝", "工藝科"]};
+// /* __CURRICULUM_DATA_END__ */
 
 const LEVELS = ["國小","國中","高中","高職","特教"];
 const TYPES = [
@@ -774,8 +733,95 @@ function toggleChip(kind, val) {
 
 function setSubj(val) {
   document.getElementById("subjInput").value = val;
+  syncSubjectPicker("subjPickerMain", "subjInput");
   runSearch(0);
 }
+
+const _SUBJ_PICKER_MODES = {};
+const _SUBJ_PICKER_META = {};
+
+function _parseSubjList(raw) {
+  return String(raw || "").trim().split(/[\s,，、;；]+/).filter(Boolean);
+}
+
+function setSubjectPickerMode(containerId, mode) {
+  _SUBJ_PICKER_MODES[containerId] = mode;
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (meta) buildSubjectPicker(containerId, meta.inputId, meta.onChange);
+}
+
+function syncSubjectPicker(containerId, inputId) {
+  const box = document.getElementById(containerId);
+  const inp = document.getElementById(inputId);
+  if (!box || !inp) return;
+  const set = new Set(_parseSubjList(inp.value));
+  box.querySelectorAll(".chip[data-subj]").forEach(ch => {
+    ch.classList.toggle("on", set.has(ch.dataset.subj));
+  });
+  const cntEl = box.querySelector(".subj-sel-cnt");
+  if (cntEl) {
+    cntEl.textContent = set.size ? `已選 ${set.size} 科` : "可複選或手動輸入";
+  }
+}
+
+function toggleSubjectPickerVal(containerId, val) {
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (!meta) return;
+  const inp = document.getElementById(meta.inputId);
+  if (!inp) return;
+  const parts = _parseSubjList(inp.value);
+  const idx = parts.indexOf(val);
+  if (idx === -1) parts.push(val);
+  else parts.splice(idx, 1);
+  inp.value = parts.join(" ");
+  syncSubjectPicker(containerId, meta.inputId);
+  if (typeof meta.onChange === "function") meta.onChange();
+}
+
+function clearSubjectPicker(containerId) {
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (!meta) return;
+  const inp = document.getElementById(meta.inputId);
+  if (!inp) return;
+  inp.value = "";
+  syncSubjectPicker(containerId, meta.inputId);
+  if (typeof meta.onChange === "function") meta.onChange();
+}
+
+function buildSubjectPicker(containerId, inputId, onChange) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  _SUBJ_PICKER_META[containerId] = { inputId, onChange };
+  const mode = _SUBJ_PICKER_MODES[containerId] || "general";
+  const groups = mode === "all"
+    ? CURRICULUM_GROUPS
+    : CURRICULUM_GROUPS.filter(g => g.category === mode);
+  box.innerHTML = `
+    <div class="subj-picker-head">
+      <div class="subj-cat-tabs">
+        <button type="button" class="subj-cat-btn ${mode === "general" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','general')">📚 八大領域＋一般／特教</button>
+        <button type="button" class="subj-cat-btn ${mode === "vocational" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','vocational')">🔧 技術型高中 15 群科</button>
+        <button type="button" class="subj-cat-btn ${mode === "all" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','all')">📋 全部展開（24類）</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="subj-sel-cnt" style="font-size:11.5px;color:var(--muted);">可複選或手動輸入</span>
+        <button type="button" class="subj-cat-btn" onclick="clearSubjectPicker('${containerId}')">✖ 清除科別</button>
+      </div>
+    </div>
+    <div class="subj-domain-list">
+      ${groups.map(g => `
+        <div class="subj-domain-row">
+          <div class="subj-domain-lbl">${g.icon} ${esc(g.name)}</div>
+          <div class="subj-domain-chips">
+            ${g.items.map(it => `<span class="chip${g.accent === "arts" ? " chip-arts" : ""}" data-subj="${esc(it.val)}" onclick="toggleSubjectPickerVal('${containerId}','${esc(it.val)}')">${esc(it.label)}</span>`).join("")}
+          </div>
+        </div>
+      `).join("")}
+    </div>`;
+  syncSubjectPicker(containerId, inputId);
+}
+
+buildSubjectPicker("subjPickerMain", "subjInput", () => runSearch(0));
 
 function fmtDateIso(dt) {
   const y = dt.getFullYear();
@@ -859,6 +905,7 @@ function resetFilters() {
   document.getElementById("semInput").value = "115-2";
   document.getElementById("strictSem").checked = false;
   document.getElementById("subjInput").value = "";
+  syncSubjectPicker("subjPickerMain", "subjInput");
   document.getElementById("citySel").value = "";
   document.getElementById("ownSel").value = "全部";
   document.getElementById("kwInput").value = "";

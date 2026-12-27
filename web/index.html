@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.10</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.11</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -37,6 +37,16 @@
     .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
     .chip-arts { border-color: var(--arts); color: var(--arts); }
     .chip-arts.on { background: var(--arts); color: #fff; border-color: var(--arts); }
+    .subj-picker { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--sub); padding: 9px 10px; }
+    .subj-picker-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+    .subj-cat-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+    .subj-cat-btn { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; }
+    .subj-cat-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .subj-domain-list { display: flex; flex-direction: column; gap: 6px; }
+    .subj-domain-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; padding: 5px 8px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); }
+    .subj-domain-lbl { font-size: 12px; font-weight: 700; color: var(--fg); min-width: 145px; padding-top: 3px; flex-shrink: 0; }
+    .subj-domain-chips { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; }
+    .subj-domain-chips .chip { padding: 3px 9px; font-size: 12px; }
     input[type="text"], input[type="password"], input[type="number"], input[type="date"], select {
       width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--sub); color: var(--fg); font-size: 13px;
@@ -95,7 +105,7 @@
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.9） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.11） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 26px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -111,6 +121,10 @@
       input[type="text"], input[type="password"], input[type="number"], input[type="date"], select { font-size: 16px; min-height: 40px; }
       .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
       .chip { padding: 6px 11px; font-size: 12.5px; }
+      .subj-domain-row { flex-direction: column; gap: 5px; padding: 7px 8px; }
+      .subj-domain-lbl { min-width: 0; padding-top: 0; font-size: 12.5px; }
+      .subj-domain-chips .chip { padding: 5px 10px; font-size: 12.5px; }
+      .subj-cat-btn { padding: 6px 10px; min-height: 34px; }
       .actions { gap: 8px; }
       .att-pill { max-width: 100%; white-space: normal; word-break: break-word; padding: 4px 8px; }
       .table-wrap { max-height: none; overflow-x: auto; }
@@ -123,7 +137,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.10</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.11</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描與定時追蹤（本機 Webhook 與 GitHub 推播獨立定時）</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -337,25 +351,9 @@
       </div>
 
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
-        <label class="ft" for="subjectInput">5. 科別設定（跨「標題＋已爬內文」比對並自動展開同義詞）</label>
-        <input type="text" id="subjectInput" placeholder="留空不限科別；或點選下方藝能科／一般學科標籤..." oninput="scheduleFilter(0)" />
-        <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-          <span style="font-size:12px;font-weight:700;color:var(--arts);">🎨 藝能科：</span>
-          <span class="chip chip-arts" onclick="toggleSubj(this,'表藝')">表藝（表演藝術）</span>
-          <span class="chip chip-arts" onclick="toggleSubj(this,'視藝')">視藝（視覺藝術／美術）</span>
-          <span class="chip chip-arts" onclick="toggleSubj(this,'音樂')">音樂</span>
-          <span class="chip chip-arts" onclick="toggleSubj(this,'藝能科')">藝能科（全部）</span>
-          <span style="font-size:12px;font-weight:700;color:var(--muted);margin-left:6px;">📚 常見學科：</span>
-          <span class="chip" onclick="toggleSubj(this,'國文')">國文</span>
-          <span class="chip" onclick="toggleSubj(this,'英文')">英文</span>
-          <span class="chip" onclick="toggleSubj(this,'數學')">數學</span>
-          <span class="chip" onclick="toggleSubj(this,'理化')">理化</span>
-          <span class="chip" onclick="toggleSubj(this,'物理')">物理</span>
-          <span class="chip" onclick="toggleSubj(this,'資訊')">資訊</span>
-          <span class="chip" onclick="toggleSubj(this,'特教')">特教</span>
-          <span class="chip" onclick="toggleSubj(this,'輔導')">輔導</span>
-          <span class="chip" onclick="toggleSubj(this,'體育')">體育</span>
-        </div>
+        <label class="ft" for="subjectInput">5. 科別設定（可自由輸入空白分隔，或依十二年國教領域／技高 15 群科點選按鈕，可複選）</label>
+        <input type="text" id="subjectInput" placeholder="留空不限科別；可手動輸入任意科別，或點選下方十二年國教領域／群科按鈕..." oninput="syncSubjectPicker('subjPickerMain','subjectInput'); scheduleFilter(0)" />
+        <div id="subjPickerMain" class="subj-picker"></div>
       </div>
 
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
@@ -573,13 +571,17 @@
             </div>
           </div>
           <div>
-            <label class="ft">提醒科別（空白分隔，如：表藝 視藝 音樂 輔導）</label>
-            <input type="text" id="tkWfSubjects" placeholder="留空＝全部科別皆提醒" />
+            <label class="ft">提醒科別（空白分隔，可手動輸入或點選下方領域按鈕）</label>
+            <input type="text" id="tkWfSubjects" placeholder="留空＝全部科別皆提醒" oninput="syncSubjectPicker('subjPickerTracker','tkWfSubjects')" />
           </div>
           <div>
             <label class="ft">提醒學期（如：115-2，留空＝不限）</label>
             <input type="text" id="tkWfSemester" placeholder="例如 115-2" />
           </div>
+        </div>
+        <div style="margin-top:8px;">
+          <button type="button" class="btn" id="tkSubjPickerToggleBtn" onclick="toggleTrackerSubjPicker()" style="padding:5px 11px;font-size:12px;">📚 展開十二年國教領域／群科快速點選（通知科別）</button>
+          <div id="subjPickerTracker" class="subj-picker hidden"></div>
         </div>
         <div class="grid" style="margin-top:8px;">
           <div>
@@ -844,16 +846,107 @@ document.querySelectorAll('#levelChips .chip, #typeChips .chip').forEach(el => {
   });
 });
 
-function toggleSubj(el, subj) {
-  el.classList.toggle('on');
-  const inp = document.getElementById('subjectInput');
-  const parts = inp.value.trim().split(/[\s,，、]+/).filter(Boolean);
-  const idx = parts.indexOf(subj);
-  if (el.classList.contains('on') && idx === -1) parts.push(subj);
-  else if (!el.classList.contains('on') && idx !== -1) parts.splice(idx, 1);
-  inp.value = parts.join(' ');
-  scheduleFilter(0, true);
+// /* __CURRICULUM_DATA_START__ */
+const CURRICULUM_GROUPS = [{"id": "lang", "category": "general", "icon": "📖", "name": "語文領域", "items": [{"val": "國文", "label": "國文／國語"}, {"val": "英文", "label": "英文／英語"}, {"val": "本土語", "label": "本土語（全）"}, {"val": "閩南語", "label": "閩南語（臺語）"}, {"val": "客語", "label": "客家語"}, {"val": "原住民族語", "label": "原住民族語"}, {"val": "臺灣手語", "label": "臺灣手語"}, {"val": "新住民語", "label": "新住民語"}, {"val": "第二外語", "label": "第二外語（日韓德法西）"}, {"val": "雙語", "label": "雙語專長"}]}, {"id": "math", "category": "general", "icon": "📐", "name": "數學領域", "items": [{"val": "數學", "label": "數學"}]}, {"id": "social", "category": "general", "icon": "🌍", "name": "社會領域", "items": [{"val": "社會", "label": "社會（全）"}, {"val": "歷史", "label": "歷史"}, {"val": "地理", "label": "地理"}, {"val": "公民", "label": "公民與社會"}]}, {"id": "science", "category": "general", "icon": "🔬", "name": "自然科學領域", "items": [{"val": "自然", "label": "自然（全）"}, {"val": "理化", "label": "理化"}, {"val": "物理", "label": "物理"}, {"val": "化學", "label": "化學"}, {"val": "生物", "label": "生物"}, {"val": "地科", "label": "地球科學"}]}, {"id": "arts", "category": "general", "icon": "🎨", "name": "藝術領域", "accent": "arts", "items": [{"val": "藝術", "label": "藝術（全）"}, {"val": "音樂", "label": "音樂"}, {"val": "視藝", "label": "視藝／美術"}, {"val": "表藝", "label": "表藝（表演藝術）"}, {"val": "藝術生活", "label": "藝術生活"}, {"val": "藝能科", "label": "藝能科（綜合）"}]}, {"id": "integrative", "category": "general", "icon": "🧭", "name": "綜合活動領域", "items": [{"val": "綜合活動", "label": "綜合活動（全）"}, {"val": "家政", "label": "家政"}, {"val": "童軍", "label": "童軍"}, {"val": "輔導", "label": "輔導／專輔"}, {"val": "生涯規劃", "label": "生涯規劃"}, {"val": "生命教育", "label": "生命教育"}]}, {"id": "tech", "category": "general", "icon": "💻", "name": "科技領域", "items": [{"val": "科技", "label": "科技（全）"}, {"val": "資訊", "label": "資訊科技"}, {"val": "生活科技", "label": "生活科技"}]}, {"id": "health_pe", "category": "general", "icon": "🏃", "name": "健康與體育領域", "items": [{"val": "健體", "label": "健體（全）"}, {"val": "體育", "label": "體育"}, {"val": "健康", "label": "健康教育／健康與護理"}]}, {"id": "common_sped", "category": "general", "icon": "🌱", "name": "一般／生活／特教／國防", "items": [{"val": "普通", "label": "普通班／導師"}, {"val": "生活課程", "label": "生活課程（低年級）"}, {"val": "特教", "label": "特教（身障／資源班）"}, {"val": "資優", "label": "資賦優異"}, {"val": "全民國防", "label": "全民國防教育"}]}, {"id": "v_mech", "category": "vocational", "icon": "⚙️", "name": "機械群", "items": [{"val": "機械群", "label": "機械群（全）"}, {"val": "機械", "label": "機械科"}, {"val": "製圖", "label": "電腦機械製圖"}, {"val": "模具", "label": "模具"}, {"val": "鑄造", "label": "鑄造"}, {"val": "板金", "label": "板金"}, {"val": "配管", "label": "配管"}, {"val": "機電", "label": "機電／生物產業機電"}, {"val": "機械木模", "label": "機械木模"}]}, {"id": "v_power", "category": "vocational", "icon": "🚗", "name": "動力機械群", "items": [{"val": "動力機械群", "label": "動力機械群（全）"}, {"val": "汽車", "label": "汽車科"}, {"val": "重機", "label": "重機科"}, {"val": "農業機械", "label": "農業機械"}, {"val": "軌道車輛", "label": "軌道車輛"}, {"val": "飛機修護", "label": "飛機修護"}]}, {"id": "v_ee", "category": "vocational", "icon": "⚡", "name": "電機與電子群", "items": [{"val": "電機電子群", "label": "電機電子群（全）"}, {"val": "電機", "label": "電機科"}, {"val": "電子", "label": "電子科"}, {"val": "資訊科", "label": "資訊科（技高）"}, {"val": "控制", "label": "控制科"}, {"val": "冷凍空調", "label": "冷凍空調"}, {"val": "航空電子", "label": "航空電子"}]}, {"id": "v_chem", "category": "vocational", "icon": "🧪", "name": "化工群", "items": [{"val": "化工群", "label": "化工群（全）"}, {"val": "化工", "label": "化工科"}, {"val": "紡織", "label": "紡織科"}, {"val": "染整", "label": "染整科"}]}, {"id": "v_civil", "category": "vocational", "icon": "🏗️", "name": "土木與建築群", "items": [{"val": "土木建築群", "label": "土木建築群（全）"}, {"val": "土木", "label": "土木科"}, {"val": "建築", "label": "建築科"}, {"val": "消防工程", "label": "消防工程"}, {"val": "空間測繪", "label": "空間測繪／測量"}]}, {"id": "v_biz", "category": "vocational", "icon": "💼", "name": "商業與管理群", "items": [{"val": "商業管理群", "label": "商管群（全）"}, {"val": "商經", "label": "商業經營"}, {"val": "會計", "label": "會計事務"}, {"val": "國際貿易", "label": "國際貿易"}, {"val": "資料處理", "label": "資料處理"}, {"val": "電子商務", "label": "電子商務"}, {"val": "流通管理", "label": "流通管理"}, {"val": "不動產事務", "label": "不動產事務"}, {"val": "農產行銷", "label": "農產行銷"}, {"val": "航運管理", "label": "航運管理"}]}, {"id": "v_fl", "category": "vocational", "icon": "🌐", "name": "外語群", "items": [{"val": "外語群", "label": "外語群（全）"}, {"val": "應用英語", "label": "應用英語"}, {"val": "應用日語", "label": "應用日語"}]}, {"id": "v_design", "category": "vocational", "icon": "🖌️", "name": "設計群", "items": [{"val": "設計群", "label": "設計群（全）"}, {"val": "廣告設計", "label": "廣告設計"}, {"val": "美工", "label": "美工科"}, {"val": "室內設計", "label": "室內／空間設計"}, {"val": "多媒體設計", "label": "多媒體設計／應用"}, {"val": "圖文傳播", "label": "圖文傳播"}, {"val": "家具木工", "label": "家具木工／設計"}, {"val": "金屬工藝", "label": "金屬工藝"}, {"val": "陶瓷工程", "label": "陶瓷工程"}]}, {"id": "v_agri", "category": "vocational", "icon": "🌾", "name": "農業群", "items": [{"val": "農業群", "label": "農業群（全）"}, {"val": "農場經營", "label": "農場經營／農藝"}, {"val": "園藝", "label": "園藝科"}, {"val": "森林", "label": "森林科"}, {"val": "造園", "label": "造園科"}, {"val": "畜產保健", "label": "畜產保健"}, {"val": "野生動物保育", "label": "野生動物保育"}]}, {"id": "v_food", "category": "vocational", "icon": "🍱", "name": "食品群", "items": [{"val": "食品群", "label": "食品群（全）"}, {"val": "食品加工", "label": "食品加工／食品科"}, {"val": "烘焙", "label": "烘焙科"}, {"val": "水產食品", "label": "水產食品"}]}, {"id": "v_home", "category": "vocational", "icon": "🧵", "name": "家政群", "items": [{"val": "家政群", "label": "家政群（全）"}, {"val": "服裝", "label": "服裝／流行服飾"}, {"val": "幼保", "label": "幼兒保育"}, {"val": "美容", "label": "美容／時尚造型"}, {"val": "照顧服務", "label": "照顧服務／長照"}, {"val": "時尚模特兒", "label": "時尚模特兒"}]}, {"id": "v_hosp", "category": "vocational", "icon": "🍽️", "name": "餐旅群", "items": [{"val": "餐旅群", "label": "餐旅群（全）"}, {"val": "餐飲管理", "label": "餐飲管理"}, {"val": "觀光事業", "label": "觀光事業"}]}, {"id": "v_aqua", "category": "vocational", "icon": "🐟", "name": "水產群", "items": [{"val": "水產群", "label": "水產群（全）"}, {"val": "漁業", "label": "漁業科"}, {"val": "水產養殖", "label": "水產養殖"}]}, {"id": "v_maritime", "category": "vocational", "icon": "⚓", "name": "海事群", "items": [{"val": "海事群", "label": "海事群（全）"}, {"val": "航海", "label": "航海科"}, {"val": "輪機", "label": "輪機科"}]}, {"id": "v_arts", "category": "vocational", "icon": "🎭", "name": "藝術群（技高）", "accent": "arts", "items": [{"val": "藝術群", "label": "藝術群（全）"}, {"val": "戲劇", "label": "戲劇／影劇"}, {"val": "舞蹈", "label": "舞蹈科"}, {"val": "電影電視", "label": "電影電視"}, {"val": "多媒體動畫", "label": "多媒體動畫"}, {"val": "西樂", "label": "西樂科"}, {"val": "國樂", "label": "國樂科"}, {"val": "時尚工藝", "label": "時尚工藝"}]}];
+// /* __CURRICULUM_DATA_END__ */
+
+const _SUBJ_PICKER_MODES = {};
+const _SUBJ_PICKER_META = {};
+
+function _parseSubjList(raw) {
+  return String(raw || '').trim().split(/[\s,，、;；]+/).filter(Boolean);
 }
+
+function setSubjectPickerMode(containerId, mode) {
+  _SUBJ_PICKER_MODES[containerId] = mode;
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (meta) buildSubjectPicker(containerId, meta.inputId, meta.onChange);
+}
+
+function syncSubjectPicker(containerId, inputId) {
+  const box = document.getElementById(containerId);
+  const inp = document.getElementById(inputId);
+  if (!box || !inp) return;
+  const set = new Set(_parseSubjList(inp.value));
+  box.querySelectorAll('.chip[data-subj]').forEach(ch => {
+    ch.classList.toggle('on', set.has(ch.dataset.subj));
+  });
+  const cntEl = box.querySelector('.subj-sel-cnt');
+  if (cntEl) {
+    cntEl.textContent = set.size ? `已選 ${set.size} 科` : '可複選或手動輸入';
+  }
+}
+
+function toggleSubjectPickerVal(containerId, val) {
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (!meta) return;
+  const inp = document.getElementById(meta.inputId);
+  if (!inp) return;
+  const parts = _parseSubjList(inp.value);
+  const idx = parts.indexOf(val);
+  if (idx === -1) parts.push(val);
+  else parts.splice(idx, 1);
+  inp.value = parts.join(' ');
+  syncSubjectPicker(containerId, meta.inputId);
+  if (typeof meta.onChange === 'function') meta.onChange();
+}
+
+function clearSubjectPicker(containerId) {
+  const meta = _SUBJ_PICKER_META[containerId];
+  if (!meta) return;
+  const inp = document.getElementById(meta.inputId);
+  if (!inp) return;
+  inp.value = '';
+  syncSubjectPicker(containerId, meta.inputId);
+  if (typeof meta.onChange === 'function') meta.onChange();
+}
+
+function buildSubjectPicker(containerId, inputId, onChange) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  _SUBJ_PICKER_META[containerId] = { inputId, onChange };
+  const mode = _SUBJ_PICKER_MODES[containerId] || 'general';
+  const groups = mode === 'all'
+    ? CURRICULUM_GROUPS
+    : CURRICULUM_GROUPS.filter(g => g.category === mode);
+  box.innerHTML = `
+    <div class="subj-picker-head">
+      <div class="subj-cat-tabs">
+        <button type="button" class="subj-cat-btn ${mode === 'general' ? 'active' : ''}" onclick="setSubjectPickerMode('${containerId}','general')">📚 八大領域＋一般／特教</button>
+        <button type="button" class="subj-cat-btn ${mode === 'vocational' ? 'active' : ''}" onclick="setSubjectPickerMode('${containerId}','vocational')">🔧 技術型高中 15 群科</button>
+        <button type="button" class="subj-cat-btn ${mode === 'all' ? 'active' : ''}" onclick="setSubjectPickerMode('${containerId}','all')">📋 全部展開（24類）</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="subj-sel-cnt" style="font-size:11.5px;color:var(--muted);">可複選或手動輸入</span>
+        <button type="button" class="subj-cat-btn" onclick="clearSubjectPicker('${containerId}')">✖ 清除科別</button>
+      </div>
+    </div>
+    <div class="subj-domain-list">
+      ${groups.map(g => `
+        <div class="subj-domain-row">
+          <div class="subj-domain-lbl">${g.icon} ${esc(g.name)}</div>
+          <div class="subj-domain-chips">
+            ${g.items.map(it => `<span class="chip${g.accent === 'arts' ? ' chip-arts' : ''}" data-subj="${esc(it.val)}" onclick="toggleSubjectPickerVal('${containerId}','${esc(it.val)}')">${esc(it.label)}</span>`).join('')}
+          </div>
+        </div>
+      `).join('')}
+    </div>`;
+  syncSubjectPicker(containerId, inputId);
+}
+
+function toggleTrackerSubjPicker() {
+  const box = document.getElementById('subjPickerTracker');
+  const btn = document.getElementById('tkSubjPickerToggleBtn');
+  if (!box || !btn) return;
+  const hidden = box.classList.toggle('hidden');
+  btn.textContent = hidden
+    ? '📚 展開十二年國教領域／群科快速點選（通知科別）'
+    : '🔼 收合十二年國教領域／群科快速點選';
+  if (!hidden) syncSubjectPicker('subjPickerTracker', 'tkWfSubjects');
+}
+
+buildSubjectPicker('subjPickerMain', 'subjectInput', () => scheduleFilter(0, true));
+buildSubjectPicker('subjPickerTracker', 'tkWfSubjects', null);
 
 function schedulePool(offset) {
   clearTimeout(poolTimer);
@@ -1481,6 +1574,7 @@ function resetFilterUI() {
   document.getElementById('semesterInput').value = '115-2';
   document.getElementById('strictSem').checked = false;
   document.getElementById('subjectInput').value = '';
+  syncSubjectPicker('subjPickerMain', 'subjectInput');
   document.getElementById('citySelect').value = '';
   document.getElementById('ownershipSelect').value = '全部';
   document.getElementById('kwInput').value = '';
@@ -1583,6 +1677,7 @@ function hydrateTrackerConfig(cfg) {
   document.querySelectorAll('#tkWfLevels .chip').forEach(c => c.classList.toggle('on', lvSet.has(c.dataset.val)));
   document.querySelectorAll('#tkWfTypes .chip').forEach(c => c.classList.toggle('on', tySet.has(c.dataset.val)));
   if (wf.subjects && wf.subjects.length) document.getElementById('tkWfSubjects').value = wf.subjects.join(' ');
+  syncSubjectPicker('subjPickerTracker', 'tkWfSubjects');
   if (wf.semester) document.getElementById('tkWfSemester').value = wf.semester;
 }
 
