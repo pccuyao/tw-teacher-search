@@ -178,8 +178,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.17）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.17・十二年國教領域／群科按鈕＋手機響應式卡片排版）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.18）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.18・十二年國教領域／群科按鈕＋手機響應式卡片排版）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>
@@ -188,10 +188,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </header>
 
   <div class="tabs">
-    <button class="tab-btn active" id="tb-search" onclick="switchTab('search')">🔍 1. 條件篩選查詢（後置規則秒分）</button>
-    <button class="tab-btn" id="tb-all" onclick="switchTab('all')">📋 2. 全部公告總覽（未篩選整組名單）</button>
-    <button class="tab-btn" id="tb-schools" onclick="switchTab('schools')">🏫 3. 全台 3,901 校官網名單 (list.txt)</button>
-    <button class="tab-btn" id="tb-portals" onclick="switchTab('portals')">🌐 4. 官方入口網與統計</button>
+    <button class="tab-btn active" id="tb-search" onclick="switchTab('search')">🔍 條件查詢</button>
+    <button class="tab-btn" id="tb-all" onclick="switchTab('all')">📋 公告總覽</button>
+    <button class="tab-btn" id="tb-schools" onclick="switchTab('schools')">🏫 校網清單</button>
+    <button class="tab-btn" id="tb-portals" onclick="switchTab('portals')">🌐 資料來源統計</button>
   </div>
 
   <!-- TAB 2: UNFILTERED FULL LIST -->
