@@ -47,7 +47,7 @@ def _clean_and_tag(anns: List[Announcement], idx: SchoolIndex) -> List[Announcem
     q_none = SearchQuery(include_results=True, exclude_kindergarten=False)
     out: List[Announcement] = []
     for a in anns:
-        copy = Announcement(**a.to_dict())
+        copy = Announcement.from_dict(a.to_dict())
         if copy.body_text and is_dirty_k12ea_body(copy.body_text):
             copy.body_text = ""
             copy.body_fetched = False

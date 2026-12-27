@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.12</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.13</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -105,7 +105,7 @@
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.12） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.13） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 26px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -137,7 +137,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.12</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.13</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描與定時追蹤（本機 Webhook 與 GitHub 推播獨立定時）</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -154,6 +154,14 @@
     <div class="health-item"><div class="health-num" id="hmDatePct">-</div><div class="health-lbl">真實公告日期完整率</div></div>
     <div class="health-item"><div class="health-num" id="hmBodyPct">-</div><div class="health-lbl">已驗證詳情內文／附檔</div></div>
     <div class="health-item"><div class="health-num" id="hmMulti" style="color:var(--arts);">-</div><div class="health-lbl">跨來源雙重驗證公告</div></div>
+  </div>
+
+  <div class="card" id="lineageBar" style="padding:9px 14px;margin-bottom:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;background:rgba(16,185,129,0.06);border-color:rgba(16,185,129,0.28);">
+    <div id="lineageText" style="font-size:12px;color:var(--text);">🧬 跨版本資料自洽引擎：載入中...</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span id="lineageReconcileHint" style="font-size:11px;color:var(--muted);"></span>
+      <button class="btn" id="reconcileBtn" style="padding:4px 10px;font-size:12px;" onclick="reconcileLocalData()" title="建立滾動備份、重跑最新十二年國教分類器與動態學年分層、雙階段 0 重複融合並對齊指紋庫">🧹 立即跨版校驗與升級</button>
+    </div>
   </div>
 
   <div class="tabs">
@@ -260,6 +268,13 @@
         <div id="poolMeta" style="font-size:13px;font-weight:700;">載入整組名單中...</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <input type="text" id="poolQuickSearch" placeholder="簡易關鍵字找尋整組名單..." style="width:185px;" oninput="schedulePool(0)" />
+          <select id="poolFreshnessTier" style="width:auto;" onchange="loadPool(0, false)">
+            <option value="">🗂️ 分層：全部（含歷史封存）</option>
+            <option value="current">🟢 現行＋近期（排除封存）</option>
+            <option value="active">⚡ 僅現行</option>
+            <option value="recent">🟡 僅近期</option>
+            <option value="archive">📦 僅看歷史封存</option>
+          </select>
           <select id="poolDateRange" style="width:auto;" onchange="loadPool(0, false)">
             <option value="">📅 全部日期</option>
             <option value="3">📅 近 3 天</option>
@@ -394,9 +409,12 @@
             <option value="B">信效度：中高以上（A+B 級）</option>
             <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
           </select>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
-            <input type="checkbox" id="excludeArchive" checked onchange="scheduleFilter(0, true)" /> 排除過期歷史公告（2024 以前）
-          </label>
+          <select id="fltFreshnessTier" style="width:auto;" onchange="scheduleFilter(0, true)" title="所有歷史資料皆完整保留並自動升級，可隨時一鍵切回歷史封存">
+            <option value="current" selected>🟢 現行＋近期（預設優先現行）</option>
+            <option value="active">⚡ 僅看現行</option>
+            <option value="all">📦 全部（含歷史封存）</option>
+            <option value="archive">📦 僅看歷史封存</option>
+          </select>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
             <input type="checkbox" id="includeResults" onchange="scheduleFilter(0, true)" /> 包含放榜／錄取名單
           </label>
@@ -1044,6 +1062,22 @@ async function initStats() {
   document.getElementById('hmDatePct').textContent = `${pct(data.pool_dated)}（${(data.pool_dated || 0).toLocaleString()} 筆）`;
   document.getElementById('hmBodyPct').textContent = `${pct(data.pool_bodies)}（內文 ${data.pool_bodies || 0} / 附檔 ${data.pool_attachments || 0}）`;
   document.getElementById('hmMulti').textContent = `${(data.multi_source_count || 0).toLocaleString()} 筆雙重驗證`;
+  const tc = data.tier_counts || data.freshness_counts || {};
+  const lin = data.lineage || {};
+  const upgFrom = lin.upgraded_from_versions || {};
+  const upgSum = Object.values(upgFrom).reduce((s, n) => s + (n || 0), 0);
+  const upgText = upgSum > 0
+    ? `｜⬆️ 已自動升級 ${upgSum.toLocaleString()} 筆舊版資料`
+    : '';
+  const linEl = document.getElementById('lineageText');
+  if (linEl) {
+    linEl.innerHTML =
+      `🧬 <strong>跨版自洽 Schema v${esc(data.schema_version || 2)}</strong>（規則 <code>${esc(data.classifier_version || '')}</code>）｜` +
+      `<span style="color:var(--ok);font-weight:700;">🟢 現行 ${(tc.active || 0).toLocaleString()}</span>・` +
+      `<span style="color:var(--warn);font-weight:700;">🟡 近期 ${(tc.recent || 0).toLocaleString()}</span>・` +
+      `<span style="color:var(--muted);font-weight:700;">📦 歷史封存 ${(tc.archive || 0).toLocaleString()}</span>` +
+      `${upgText}｜🛡️ 0 重複`;
+  }
   const cityOpts = data.cities.map(c => `<option value="${esc(c)}">${esc(c)} (${data.by_city[c].total}校)</option>`).join('');
   document.getElementById('citySelect').innerHTML = '<option value="">全台灣（不限縣市）</option>' + cityOpts;
   document.getElementById('dirCity').innerHTML = '<option value="">全台灣</option>' + cityOpts;
@@ -1108,6 +1142,30 @@ function syncCrawlMutexUI(op) {
       tkBtn.disabled = false;
       tkBtn.title = '';
     }
+  }
+}
+
+async function reconcileLocalData() {
+  const btn = document.getElementById('reconcileBtn');
+  const hint = document.getElementById('lineageReconcileHint');
+  if (btn) btn.disabled = true;
+  if (hint) hint.textContent = '⏳ 正在備份、重跑最新分類器與雙階段 0 重複融合...';
+  try {
+    const res = await fetch('/api/data/reconcile', { method: 'POST' });
+    const d = await res.json();
+    if (!res.ok) {
+      if (hint) hint.textContent = '🔒 ' + (d.detail || '目前爬蟲執行中，無法同時校驗');
+      return;
+    }
+    const s = d.summary || {};
+    if (hint) {
+      hint.textContent = `✅ 完成！共 ${(d.pool_total || 0).toLocaleString()} 筆（升級 ${s.upgraded_count || 0}・消重 ${s.dedup_removed || 0}・0 重複）`;
+    }
+    await initStats();
+  } catch (e) {
+    if (hint) hint.textContent = '❌ 校驗失敗：' + e.message;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -1274,8 +1332,15 @@ function renderTrustBadges(a) {
   if (srcs.length >= 2) {
     out += `<span class="tag tag-multi" title="跨來源比對確認：${esc(srcs.join(' ＋ '))}">🔗 跨來源×${srcs.length}</span>`;
   }
-  if (a.freshness_status === 'archive') {
-    out += '<span class="tag tag-archive" title="2024 以前或 113 學年以前之歷史公告">🕰 歷史</span>';
+  if (a.freshness_status === 'active') {
+    out += '<span class="tag" style="background:rgba(16,185,129,0.12);color:var(--ok);border-color:rgba(16,185,129,0.35);" title="現行學年度／近期發布之有效公告">🟢 現行</span>';
+  } else if (a.freshness_status === 'recent') {
+    out += '<span class="tag" style="background:rgba(245,158,11,0.12);color:var(--warn);border-color:rgba(245,158,11,0.35);" title="前一學年度或近一年內之參考公告">🟡 近期</span>';
+  } else if (a.freshness_status === 'archive') {
+    out += '<span class="tag tag-archive" title="歷史封存公告（完整保留並已自動升級標籤，可隨時切回查詢）">📦 歷史封存</span>';
+  }
+  if (a.origin_version && a.upgraded_by_version && a.origin_version !== a.upgraded_by_version) {
+    out += `<span class="tag" style="background:rgba(59,130,246,0.1);color:var(--primary);border-color:rgba(59,130,246,0.3);" title="原始收錄版本：${esc(a.origin_version)} → 已由 ${esc(a.upgraded_by_version)} 無損升級重算（Schema v${esc(a.schema_version || 2)}）">⬆️ 自${esc(a.origin_version)}升級</span>`;
   }
   return out;
 }
@@ -1316,9 +1381,11 @@ async function loadPool(offset, append = false) {
 
   const q = document.getElementById('poolQuickSearch').value.trim();
   const dr = document.getElementById('poolDateRange').value;
+  const ft = (document.getElementById('poolFreshnessTier') || {}).value || '';
   const sortBy = document.getElementById('poolSortBy').value || 'default';
   const params = new URLSearchParams({
     q,
+    freshness_tier: ft,
     sort_by: sortBy,
     offset: String(reqOffset),
     limit: String(limit),
@@ -1400,7 +1467,8 @@ function buildCurrentFilterBase() {
     date_to: document.getElementById('dateTo').value || '',
     only_with_date: document.getElementById('onlyWithDate').checked,
     min_confidence: document.getElementById('minConfidence').value || '',
-    exclude_archive: document.getElementById('excludeArchive').checked,
+    freshness_tier: (document.getElementById('fltFreshnessTier') || {}).value || 'current',
+    exclude_archive: ((document.getElementById('fltFreshnessTier') || {}).value || 'current') === 'current',
     sort_by: document.getElementById('fltSortBy').value || 'score',
   };
 }
@@ -1626,7 +1694,7 @@ function resetFilterUI() {
   document.getElementById('ownershipSelect').value = '全部';
   document.getElementById('kwInput').value = '';
   document.getElementById('minConfidence').value = '';
-  document.getElementById('excludeArchive').checked = true;
+  document.getElementById('fltFreshnessTier').value = 'current';
   document.getElementById('includeResults').checked = false;
   document.getElementById('excludeKinder').checked = true;
   document.getElementById('dateFrom').value = '';

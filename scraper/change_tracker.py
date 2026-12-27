@@ -144,38 +144,49 @@ class ChangeTracker:
 
     def save(self) -> None:
         try:
-            self.data_dir.mkdir(parents=True, exist_ok=True)
-            self.state_path.write_text(
-                json.dumps(
-                    {
-                        "updated_at": _now_iso(),
-                        "sites": self.sites,
-                        "known_announcements": self.known_announcements,
-                        "tracker_config": self.tracker_config,
-                    },
-                    ensure_ascii=False,
-                    indent=1,
-                ),
-                encoding="utf-8",
-            )
             import os as _os
+            from .version import APP_VERSION_TAG, CLASSIFIER_VERSION, DATA_SCHEMA_VERSION
 
-            if _os.name != "nt":
-                try:
-                    _os.chmod(self.state_path, 0o600)
-                except Exception:
-                    pass
-            self.history_path.write_text(
-                json.dumps(
-                    {
-                        "updated_at": _now_iso(),
-                        "events": self.events[:MAX_HISTORY_EVENTS],
-                        "runs": self.runs[:MAX_SCAN_RUNS],
-                    },
-                    ensure_ascii=False,
-                    indent=1,
-                ),
-                encoding="utf-8",
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+
+            def _atomic_dump(target: Path, payload: Dict[str, Any], secret: bool = False) -> None:
+                tmp = target.with_name(f".{target.name}.tmp.{_os.getpid()}")
+                tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+                if secret and _os.name != "nt":
+                    try:
+                        _os.chmod(tmp, 0o600)
+                    except Exception:
+                        pass
+                _os.replace(tmp, target)
+                if secret and _os.name != "nt":
+                    try:
+                        _os.chmod(target, 0o600)
+                    except Exception:
+                        pass
+
+            _atomic_dump(
+                self.state_path,
+                {
+                    "schema_version": DATA_SCHEMA_VERSION,
+                    "classifier_version": CLASSIFIER_VERSION,
+                    "app_version": APP_VERSION_TAG,
+                    "updated_at": _now_iso(),
+                    "sites": self.sites,
+                    "known_announcements": self.known_announcements,
+                    "tracker_config": self.tracker_config,
+                },
+                secret=True,
+            )
+            _atomic_dump(
+                self.history_path,
+                {
+                    "schema_version": DATA_SCHEMA_VERSION,
+                    "app_version": APP_VERSION_TAG,
+                    "updated_at": _now_iso(),
+                    "events": self.events[:MAX_HISTORY_EVENTS],
+                    "runs": self.runs[:MAX_SCAN_RUNS],
+                },
+                secret=False,
             )
         except Exception:
             pass
@@ -185,10 +196,13 @@ class ChangeTracker:
         將現有已爬取公告池建立為初始基準指紋（不觸發舊公告為新變動）。
         回傳新登錄進基準庫的筆數。
         """
+        from .dedup import compute_announcement_uid
+
         now = _now_iso()
         added = 0
         for a in pool:
             k = announcement_key(a)
+            uid = a.uid or compute_announcement_uid(a)
             if k not in self.known_announcements:
                 self.known_announcements[k] = {
                     "title": clean_announcement_title(a.title),
@@ -197,8 +211,9 @@ class ChangeTracker:
                     "city": a.city,
                     "published_date": a.published_date,
                     "fingerprint": announcement_fingerprint(a),
-                    "first_seen_at": now,
-                    "last_seen_at": now,
+                    "uid": uid,
+                    "first_seen_at": a.first_seen_at or now,
+                    "last_seen_at": a.last_seen_at or now,
                     "change_count": 0,
                 }
                 added += 1
@@ -330,20 +345,30 @@ class ChangeTracker:
         """
         比對本次新抓公告與基準庫，回傳：
           (new_list, updated_pairs[(ann, prev_title)], unchanged_count)
-        注意：此時先不覆蓋 known_announcements，待新公告內文爬取完成後再呼叫 commit_diff()。
+        同時比對 `announcement_key` 與跨版本穩定 `uid`，確保升級新版後絕不誤把舊公告當新公告重複推播 Webhook。
         """
+        from .dedup import compute_announcement_uid
+
         new_list: List[Announcement] = []
         updated_pairs: List[Tuple[Announcement, str]] = []
         unchanged_count = 0
         seen_batch: set[str] = set()
+        seen_uids: set[str] = set()
+        known_by_uid: Dict[str, Dict[str, Any]] = {}
+        for rec in self.known_announcements.values():
+            if isinstance(rec, dict) and rec.get("uid"):
+                known_by_uid[str(rec["uid"])] = rec
 
         for a in fresh_anns:
             k = announcement_key(a)
-            if k in seen_batch:
+            uid = a.uid or compute_announcement_uid(a)
+            if k in seen_batch or (uid and uid in seen_uids):
                 continue
             seen_batch.add(k)
+            if uid:
+                seen_uids.add(uid)
             fp = announcement_fingerprint(a)
-            prev = self.known_announcements.get(k)
+            prev = self.known_announcements.get(k) or (known_by_uid.get(uid) if uid else None)
             if prev is None:
                 new_list.append(a)
             else:
@@ -366,6 +391,8 @@ class ChangeTracker:
         record_events: bool = True,
     ) -> List[Dict[str, Any]]:
         """將已確認的新增／更新公告寫入基準庫，並產生變動動態事件列表。"""
+        from .dedup import compute_announcement_uid
+
         now = _now_iso()
         created_events: List[Dict[str, Any]] = []
         mkeys = matched_keys or set()
@@ -378,6 +405,7 @@ class ChangeTracker:
                 "detected_at": now,
                 "change_type": ctype,  # "new" | "updated"
                 "ann_key": k,
+                "uid": a.uid or compute_announcement_uid(a),
                 "title": a.title,
                 "prev_title": prev_title,
                 "url": a.url,
@@ -408,7 +436,8 @@ class ChangeTracker:
                 "city": a.city,
                 "published_date": a.published_date,
                 "fingerprint": announcement_fingerprint(a),
-                "first_seen_at": now,
+                "uid": a.uid or compute_announcement_uid(a),
+                "first_seen_at": a.first_seen_at or now,
                 "last_seen_at": now,
                 "change_count": 0,
             }

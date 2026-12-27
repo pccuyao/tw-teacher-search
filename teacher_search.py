@@ -64,16 +64,13 @@ PRECRAWLED_SUMMARY_PATH = USER_DATA_DIR / "precrawled_summary.json"
 
 
 def load_precrawled_announcements() -> List[Announcement]:
+    from scraper.data_migrator import safe_read_json
+
     src = PRECRAWLED_PATH if PRECRAWLED_PATH.exists() else (BUNDLED_DATA_DIR / "precrawled_announcements.json")
-    if not src.exists():
+    raw = safe_read_json(src, backups_dir=USER_DATA_DIR / "backups", backup_file_key="precrawled_announcements.json", default=[])
+    if not isinstance(raw, list):
         return []
-    raw = json.loads(src.read_text(encoding="utf-8"))
-    valid_fields = set(Announcement.__dataclass_fields__.keys())
-    out: List[Announcement] = []
-    for item in raw:
-        filtered = {k: v for k, v in item.items() if k in valid_fields}
-        out.append(Announcement(**filtered))
-    return out
+    return [Announcement.from_dict(item) for item in raw if isinstance(item, dict)]
 
 
 def _is_raw_file_url(url: str) -> bool:

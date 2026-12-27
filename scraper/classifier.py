@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
@@ -657,28 +658,51 @@ def is_teacher_recruitment_text(text: str, strict_action: bool = True) -> bool:
     return True
 
 
-def compute_freshness_status(published_date: str, semesters: List[str], title: str = "") -> str:
+def compute_freshness_status(
+    published_date: str,
+    semesters: List[str],
+    title: str = "",
+    ref_date: Optional[_dt.date] = None,
+) -> str:
     """
-    判定公告時效分級（以 115 學年度／2026 年為現行基準）：
-    - "active" : 2026 年公告，或明確屬 115 / 116 學年度（且非 2025-07 前之舊公告）
-    - "recent" : 2025 年公告，或明確屬 114 學年度
-    - "archive": 2024 年以前公告，或僅標註 104~113 學年度之過期歷史公告
+    動態計算公告時效分層（自動隨年度與台灣學制演進，支援 115 → 116 → 117... 跨學年自洽）：
+    台灣學年度定義：每年 8/1 起進入新學年度（ROC 年 = 西元年 - 1911；1~7 月屬西元年 - 1912 學年）。
+    - "active" （現行）：近 210 天內或當學年／下一學年度（cur_ay, cur_ay+1）
+    - "recent" （近期）：前一學年度（cur_ay-1）或近 211~450 天內
+    - "archive"（歷史封存）：更早學年度（<= cur_ay-2）或超過 450 天之歷史公告（完整保留不刪除）
     """
+    today = ref_date or _dt.date.today()
+    cur_ay = (today.year - 1911) if today.month >= 8 else (today.year - 1912)
+    active_ays = {cur_ay, cur_ay + 1}
+    recent_ays = {cur_ay - 1}
+
     d = (published_date or "").strip()
     sem_str = " ".join(semesters or [])
     t = normalize_text(title or "")
+    mentioned_ays = {
+        int(m)
+        for m in re.findall(r"\b(1[0-4]\d)(?:-|\s*學年)", f"{sem_str} {t}")
+    }
 
-    has_active_sem = bool(re.search(r"\b11[56](?:-|\s*學年)", f"{sem_str} {t}"))
-    has_recent_sem = bool(re.search(r"\b114(?:-|\s*學年)", f"{sem_str} {t}"))
-    has_old_sem = bool(re.search(r"\b(?:10\d|11[0-3])(?:-|\s*學年)", f"{sem_str} {t}"))
+    has_active_sem = bool(mentioned_ays & active_ays)
+    has_recent_sem = bool(mentioned_ays & recent_ays)
+    has_old_sem = bool(mentioned_ays) and max(mentioned_ays) <= (cur_ay - 2)
 
     if re.match(r"^\d{4}-\d{2}-\d{2}$", d):
-        yr = int(d[:4])
-        if yr >= 2026:
-            return "active"
-        if yr == 2025:
-            return "active" if (has_active_sem and d >= "2025-11-01") else "recent"
-        return "archive"
+        try:
+            pub_dt = _dt.date.fromisoformat(d)
+            age_days = (today - pub_dt).days
+            if has_old_sem and not has_active_sem and age_days > 180:
+                return "archive"
+            if age_days <= 210 or pub_dt.year >= today.year:
+                return "active"
+            if has_active_sem and age_days <= 365:
+                return "active"
+            if age_days <= 450 or (has_recent_sem and age_days <= 600):
+                return "recent"
+            return "archive"
+        except ValueError:
+            pass
 
     if has_active_sem:
         return "active"
@@ -932,7 +956,14 @@ def classify_and_score(ann: Announcement, query: SearchQuery) -> Tuple[bool, Ann
         ann.verified_sources = [src_lbl]
     ann.confidence_score, ann.confidence_grade = compute_confidence(ann)
 
-    if query.exclude_archive and ann.freshness_status == "archive":
+    ftier = (query.freshness_tier or "").strip().lower()
+    if ftier == "current":
+        if ann.freshness_status == "archive":
+            return False, ann
+    elif ftier in ("active", "recent", "archive"):
+        if ann.freshness_status != ftier:
+            return False, ann
+    elif query.exclude_archive and ann.freshness_status == "archive":
         return False, ann
     min_c = (query.min_confidence or "").strip().upper()
     if min_c == "A" and ann.confidence_grade != "A":

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.12）</title>
+  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.13）</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -135,7 +135,7 @@
       transition: width 0.18s ease-out;
     }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.12） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.13） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 28px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -198,7 +198,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.12）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.13）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -318,9 +318,12 @@
             <option value="B">信效度：中高以上（A+B 級）</option>
             <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
           </select>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
-            <input id="excArchive" type="checkbox" checked onchange="runSearch(0)" /> 排除過期歷史公告（2024 以前）
-          </label>
+          <select id="freshTierSel" onchange="runSearch(0)" style="margin-bottom:5px;" title="所有歷史資料皆完整保留並自動升級，可隨時一鍵切回歷史封存">
+            <option value="current" selected>🟢 現行＋近期（預設優先現行）</option>
+            <option value="active">⚡ 僅看現行</option>
+            <option value="all">📦 全部（含歷史封存）</option>
+            <option value="archive">📦 僅看歷史封存</option>
+          </select>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
             <input id="incRes" type="checkbox" onchange="runSearch(0)" /> 包含已放榜／錄取名單公告
           </label>
@@ -894,8 +897,9 @@ function sortAnnList(arr, sortBy) {
     out.sort((x, y) => x.city.localeCompare(y.city) || x.school.localeCompare(y.school) || (y.date || "").localeCompare(x.date || ""));
     return out;
   }
-  // default score: score desc, then confidence desc, then date desc
-  out.sort((x, y) => (y.score || 0) - (x.score || 0) || (y.conf_score || 0) - (x.conf_score || 0) || (y.date || "").localeCompare(x.date || "") || x.city.localeCompare(y.city) || x.school.localeCompare(y.school));
+  // default score: prioritize active -> recent -> archive, then score desc, confidence desc, date desc
+  const tierRank = {active: 2, recent: 1, archive: 0};
+  out.sort((x, y) => (tierRank[y.freshness] ?? 1) - (tierRank[x.freshness] ?? 1) || (y.score || 0) - (x.score || 0) || (y.conf_score || 0) - (x.conf_score || 0) || (y.date || "").localeCompare(x.date || "") || x.city.localeCompare(y.city) || x.school.localeCompare(y.school));
   return out;
 }
 
@@ -910,7 +914,7 @@ function resetFilters() {
   document.getElementById("ownSel").value = "全部";
   document.getElementById("kwInput").value = "";
   document.getElementById("minConfSel").value = "";
-  document.getElementById("excArchive").checked = true;
+  document.getElementById("freshTierSel").value = "current";
   document.getElementById("incRes").checked = false;
   document.getElementById("excKinder").checked = true;
   document.getElementById("dateFrom").value = "";
@@ -935,7 +939,12 @@ function renderTrustBadges(a) {
   else if (g === "B") out += `<span class="tag tag-grade-b" title="中信度 ${sc}/100 分">✓ B級 ${sc}分</span>`;
   else if (g === "C") out += `<span class="tag tag-grade-c" title="待核對 ${sc}/100 分">⚠ C級 ${sc}分</span>`;
   if ((a.multi_src || 0) >= 2) out += `<span class="tag tag-multi" title="跨來源比對確認">🔗 跨來源×${a.multi_src}</span>`;
-  if (a.freshness === "archive") out += '<span class="tag tag-archive" title="2024 以前或 113 學年以前之歷史公告">🕰 歷史</span>';
+  if (a.freshness === "active") out += '<span class="tag" style="border-color:rgba(16,185,129,0.4);color:var(--ok);background:rgba(16,185,129,0.1);" title="現行學年度／近期發布之有效公告">🟢 現行</span>';
+  else if (a.freshness === "recent") out += '<span class="tag" style="border-color:rgba(245,158,11,0.4);color:var(--warn);background:rgba(245,158,11,0.1);" title="前一學年度或近一年內參考公告">🟡 近期</span>';
+  else if (a.freshness === "archive") out += '<span class="tag tag-archive" title="歷史封存公告（完整保留並已自動升級標籤）">📦 歷史封存</span>';
+  if (a.origin_ver && a.upgraded_by && a.origin_ver !== a.upgraded_by) {
+    out += `<span class="tag" style="border-color:rgba(59,130,246,0.35);color:var(--primary);background:rgba(59,130,246,0.08);" title="原始收錄版本：${esc(a.origin_ver)} → 已由 ${esc(a.upgraded_by)} 無損升級重算">⬆️ 自${esc(a.origin_ver)}升級</span>`;
+  }
   return out;
 }
 
@@ -1133,7 +1142,7 @@ function executeFilterCore(offset, usePdf) {
   const own = document.getElementById("ownSel").value;
   const baseKw = document.getElementById("kwInput").value.trim().toLowerCase();
   const minConf = (document.getElementById("minConfSel") || {}).value || "";
-  const excArchive = (document.getElementById("excArchive") || {}).checked !== false;
+  const freshTier = (document.getElementById("freshTierSel") || {}).value || "current";
   const incRes = document.getElementById("incRes").checked;
   const excKinder = document.getElementById("excKinder").checked;
   const dateFrom = (document.getElementById("dateFrom") || {}).value || "";
@@ -1151,7 +1160,9 @@ function executeFilterCore(offset, usePdf) {
   for (const a of ALL_ANNS) {
     if (a.is_result && !incRes) continue;
     if (a.is_kinder && excKinder) continue;
-    if (excArchive && a.freshness === "archive") continue;
+    if (freshTier === "current" && a.freshness === "archive") continue;
+    if (freshTier === "active" && a.freshness !== "active") continue;
+    if (freshTier === "archive" && a.freshness !== "archive") continue;
     if (minConf === "A" && a.conf_grade !== "A") continue;
     if (minConf === "B" && a.conf_grade !== "A" && a.conf_grade !== "B") continue;
     if (onlyWithDate || dateFrom || dateTo) {
@@ -1342,28 +1353,41 @@ async function loadCloudData(isReload = false) {
   const annsArr = ALL_SCHOOLS.length ? res[0] : res[1];
   if (!ALL_SCHOOLS.length) ALL_SCHOOLS = res[0];
 
-  ALL_ANNS = annsArr.map(r => ({
-    city: r[0],
-    levels: r[1] ? r[1].split("/") : [],
-    ownership: r[2],
-    school: r[3],
-    school_url: r[4],
-    types: r[5] ? r[5].split("/") : [],
-    sems: r[6] ? r[6].split(",") : [],
-    date: r[7],
-    title: r[8],
-    url: r[9],
-    src: r[10],
-    is_result: !!r[11],
-    is_kinder: !!r[12],
-    snippet: r[13] || "",
-    pdf_text: r[14] || "",
-    atts: Array.isArray(r[15]) ? r[15] : [],
-    conf_grade: r[16] || "",
-    conf_score: r[17] || 0,
-    multi_src: r[18] || 1,
-    freshness: r[19] || "recent"
-  }));
+  ALL_ANNS = annsArr.map(r => {
+    const lm = Array.isArray(r[20]) ? r[20] : null;
+    return {
+      city: r[0],
+      levels: r[1] ? r[1].split("/") : [],
+      ownership: r[2],
+      school: r[3],
+      school_url: r[4],
+      types: r[5] ? r[5].split("/") : [],
+      sems: r[6] ? r[6].split(",") : [],
+      date: r[7],
+      title: r[8],
+      url: r[9],
+      src: r[10],
+      is_result: !!r[11],
+      is_kinder: !!r[12],
+      snippet: r[13] || "",
+      pdf_text: r[14] || "",
+      atts: Array.isArray(r[15]) ? r[15] : [],
+      conf_grade: r[16] || "",
+      conf_score: r[17] || 0,
+      multi_src: r[18] || 1,
+      freshness: r[19] || "recent",
+      uid: lm ? (lm[0] || "") : "",
+      schema_ver: lm ? (lm[1] || 1) : (SUMMARY.schema_version || 1),
+      origin_ver: lm ? (lm[2] || "") : "",
+      upgraded_by: lm ? (lm[3] || "") : "",
+      first_seen: lm ? (lm[4] || "") : "",
+    };
+  });
+
+  const tierCnt = {active: 0, recent: 0, archive: 0};
+  for (const a of ALL_ANNS) {
+    tierCnt[a.freshness] = (tierCnt[a.freshness] || 0) + 1;
+  }
 
   const prevCity = document.getElementById("citySel").value;
   const prevSCity = document.getElementById("sCity").value;
@@ -1386,17 +1410,18 @@ async function loadCloudData(isReload = false) {
   if (prevCity) document.getElementById("citySel").value = prevCity;
   if (prevSCity) document.getElementById("sCity").value = prevSCity;
 
+  const schemaLbl = `Schema v${SUMMARY.schema_version || 1}`;
   const noteTxt = SUMMARY.update_note ? `｜${SUMMARY.update_note}` : "";
   document.getElementById("headerSub").textContent =
-    `最後更新：${SUMMARY.crawled_at || ""}｜涵蓋 ${SUMMARY.covered_cities || 22}/22 縣市・${(SUMMARY.schools_with_announcements || 0).toLocaleString()} 校${noteTxt}`;
+    `最後更新：${SUMMARY.crawled_at || ""}｜${schemaLbl}（現行 ${tierCnt.active.toLocaleString()}・近期 ${tierCnt.recent.toLocaleString()}・歷史封存 ${tierCnt.archive.toLocaleString()}）｜涵蓋 ${SUMMARY.covered_cities || 22}/22 縣市・${(SUMMARY.schools_with_announcements || 0).toLocaleString()} 校${noteTxt}`;
   document.getElementById("dbBadge").innerHTML =
-    `<span class="dot-live"></span> ${ALL_ANNS.length.toLocaleString()} 筆公告（A級 ${(SUMMARY.grade_a_count || 0).toLocaleString()} 筆）`;
+    `<span class="dot-live"></span> ${ALL_ANNS.length.toLocaleString()} 筆公告（A級 ${(SUMMARY.grade_a_count || 0).toLocaleString()} 筆｜${schemaLbl}）`;
 
   document.getElementById("kpiGrid").innerHTML = [
     ["全台收錄學校", ALL_SCHOOLS.length.toLocaleString() + " 校"],
     ["已覆蓋縣市／學校", `${SUMMARY.covered_cities || 0}/22 縣市・${(SUMMARY.schools_with_announcements || 0).toLocaleString()} 校`],
-    ["已收錄去重公告", ALL_ANNS.length.toLocaleString() + " 筆"],
-    ["招考中有效公告", (SUMMARY.active_announcements || 0).toLocaleString() + " 筆"],
+    ["已收錄去重公告", `${ALL_ANNS.length.toLocaleString()} 筆（0 重複）`],
+    ["時效分層（現行/近期/封存）", `🟢 ${tierCnt.active.toLocaleString()} / 🟡 ${tierCnt.recent.toLocaleString()} / 📦 ${tierCnt.archive.toLocaleString()}`],
     ["高信度 A 級比例", `${SUMMARY.grade_a_pct || 0}%（${(SUMMARY.grade_a_count || 0).toLocaleString()} 筆）`],
     ["公告日／內文完整率", `日期 ${SUMMARY.dated_pct || 0}%｜內文 ${SUMMARY.body_pct || 0}%`],
   ].map(([k,v]) => `<div class="kpi"><div class="k-label">${k}</div><div class="k-val">${v}</div></div>`).join("");

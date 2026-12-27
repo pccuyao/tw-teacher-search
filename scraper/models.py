@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
 from enum import Enum
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 
 class CrawlStatus(str, Enum):
@@ -78,10 +78,55 @@ class Announcement:
     confidence_grade: str = ""        # "A"(高信度 >=80) | "B"(中信度 60~79) | "C"(待核對 <60)
     confidence_score: int = 0         # 0~100 綜合信效度分數
     verified_sources: List[str] = field(default_factory=list)  # 跨來源驗證清單（如 ["校網(RPage)", "新北市教育局電子公告"]）
-    freshness_status: str = ""        # "active"(115學年/近半年) | "recent"(114學年/2025) | "archive"(歷史過期)
+    freshness_status: str = ""        # "active"(現行) | "recent"(近期) | "archive"(歷史封存)
+    # 跨版本自洽血統與未知未來欄位透傳（v5.13）
+    uid: str = ""                     # 永久穩定識別碼（SHA-256 前 16 碼）
+    schema_version: int = 1           # 資料結構版號（舊版載入預設 1，升級後為 DATA_SCHEMA_VERSION=2）
+    classifier_version: str = ""      # 最後套用之分類器／課綱規則版號
+    origin_version: str = ""          # 最初收錄此公告之程式版本（如 v5.6 / v5.13）
+    upgraded_by_version: str = ""     # 最後升級重算此公告之程式版本（如 v5.13）
+    first_seen_at: str = ""           # 最早見證時間（ISO，合併時只取最早、不倒退）
+    last_seen_at: str = ""            # 最新驗證時間（ISO，合併時只取最新）
+    extra_fields: Dict[str, Any] = field(default_factory=dict)  # 保留未來版本新增之未知欄位，存檔原樣透傳
 
-    def to_dict(self) -> Dict:
-        return asdict(self)
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "Announcement":
+        """前後相容反序列化：舊版缺欄自動補預設值，未來版本新增之未知欄位原樣保存於 extra_fields，永不拋錯或遺失。"""
+        if not isinstance(data, dict):
+            return cls(title="", url="", school_name="", school_url="")
+        valid_fields = set(cls.__dataclass_fields__.keys()) - {"extra_fields"}
+        known: Dict[str, Any] = {}
+        extras: Dict[str, Any] = {}
+        raw_extra = data.get("extra_fields")
+        if isinstance(raw_extra, dict):
+            extras.update(raw_extra)
+        for k, v in data.items():
+            if k == "extra_fields":
+                continue
+            if k in valid_fields:
+                known[k] = v
+            else:
+                extras[k] = v
+        # 補齊必填字串欄位防舊版或異常資料缺漏
+        for req in ("title", "url", "school_name", "school_url"):
+            known[req] = str(known.get(req) or "")
+        if "schema_version" in known:
+            try:
+                known["schema_version"] = int(known["schema_version"] or 1)
+            except Exception:
+                known["schema_version"] = 1
+        known["extra_fields"] = extras
+        return cls(**known)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """前後相容序列化：將保留之未來欄位原樣展平寫回頂層，確保舊版讀寫不破壞未來版資料結構。"""
+        d = asdict(self)
+        extras = d.pop("extra_fields", None)
+        if isinstance(extras, dict):
+            for k, v in extras.items():
+                if k not in d:
+                    d[k] = v
+        return d
 
 
 @dataclass
@@ -101,7 +146,8 @@ class SearchQuery:
     date_to: str = ""                                      # 公告日期迄日 (YYYY-MM-DD，含當日)
     only_with_date: bool = False                           # True=僅顯示有明確公告日期之公告
     min_confidence: str = ""                               # ""(不限) | "B"(中高信度 A+B) | "A"(僅高信度 A)
-    exclude_archive: bool = False                          # True=排除 2024 以前／113 學年以前之過期歷史公告
+    exclude_archive: bool = False                          # True=排除過期歷史封存公告
+    freshness_tier: str = ""                               # "" / "all" | "current"(active+recent) | "active" | "recent" | "archive"
 
 
 @dataclass

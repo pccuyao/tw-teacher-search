@@ -75,9 +75,18 @@ from cloud_publisher import (
     publish_announcements_to_github,
     save_cloud_config,
 )
+from scraper.data_migrator import (
+    atomic_write_json,
+    load_lineage_summary,
+    migrate_tracker_state,
+    run_local_data_migration,
+    save_lineage_summary,
+    upgrade_and_reconcile_announcements,
+)
 from scraper.school_loader import filter_schools, load_schools, prioritize_schools
-from scraper.version import APP_VERSION, APP_VERSION_TAG
+from scraper.version import APP_VERSION, APP_VERSION_TAG, CLASSIFIER_VERSION, DATA_SCHEMA_VERSION
 from teacher_search import (
+    BUNDLED_DATA_DIR,
     PRECRAWLED_PATH,
     USER_DATA_DIR,
     deduplicate_announcements,
@@ -132,7 +141,8 @@ class FilterRequest(BaseModel):
     date_to: str = ""            # YYYY-MM-DD
     only_with_date: bool = False
     min_confidence: str = ""     # "" | "B" | "A"
-    exclude_archive: bool = True # 預設排除 2024 以前／113 學年以前之過期歷史公告
+    exclude_archive: bool = True # 預設排除過期歷史封存公告
+    freshness_tier: str = ""     # "" / "all" | "current"(現行+近期) | "active" | "recent" | "archive"
     sort_by: str = "score"       # score | confidence | date_desc | date_asc | city
     offset: int = 0
     limit: int = 30
@@ -301,15 +311,25 @@ def _to_slim_dict(a: Announcement) -> Dict[str, Any]:
         "confidence_score": a.confidence_score,
         "verified_sources": (a.verified_sources or [])[:4],
         "freshness_status": a.freshness_status,
+        "uid": a.uid,
+        "schema_version": a.schema_version,
+        "origin_version": a.origin_version,
+        "upgraded_by_version": a.upgraded_by_version,
+        "first_seen_at": (a.first_seen_at or "")[:10],
     }
 
 
+def _persist_pool_atomic() -> None:
+    """原子寫入本機永久公告池，防中途關機造成 JSON 損毀。"""
+    atomic_write_json(PRECRAWLED_PATH, [a.to_dict() for a in RAW_POOL])
+
+
 def _base_tag_pool(anns: List[Announcement]) -> List[Announcement]:
-    """對全部原始爬取結果做高精度雜訊濾除、跨校轉載歸屬修正、基礎標註（級別/類別/日期學期/幼教）與正規化去重。"""
+    """對全部原始爬取結果做高精度雜訊濾除、跨校轉載歸屬修正、基礎標註（級別/類別/日期學期/幼教/分層）與雙階段 0 重複融合。"""
     q_none = SearchQuery(include_results=True, exclude_kindergarten=False)
     tagged: List[Announcement] = []
     for a in anns:
-        copy = Announcement(**a.to_dict())
+        copy = Announcement.from_dict(a.to_dict())
         # 自動修復舊快取中誤抓 hr.k12ea.gov.tw 導覽列／搜尋選單／XOOPS 側邊欄的汙染內文
         if copy.body_text and is_dirty_k12ea_body(copy.body_text):
             copy.body_text = ""
@@ -326,9 +346,12 @@ def _base_tag_pool(anns: List[Announcement]) -> List[Announcement]:
             continue
         reattribute_cross_school(copy, SCHOOL_INDEX)
         _, sc = classify_and_score(copy, q_none)
+        if not sc.origin_version:
+            sc.origin_version = APP_VERSION_TAG
+        sc.schema_version = max(int(sc.schema_version or 1), DATA_SCHEMA_VERSION)
+        sc.classifier_version = max(str(sc.classifier_version or ""), CLASSIFIER_VERSION)
         tagged.append(sc)
-    dedup = deduplicate_announcements(tagged)
-    dedup.sort(key=lambda x: (x.is_result_notice, x.is_kindergarten, x.city, x.school_name, x.title))
+    dedup, _ = upgrade_and_reconcile_announcements(tagged, source_version_hint=APP_VERSION_TAG, force_reclassify=False)
     return dedup
 
 
@@ -339,7 +362,7 @@ TRACKER = ChangeTracker(USER_DATA_DIR)
 TRACKER.seed_from_pool(RAW_POOL)
 clog(
     "系統",
-    f"💾 本機永久資料夾：{USER_DATA_DIR}｜載入 {len(RAW_POOL)} 筆公告｜{len(TRACKER.sites)} 校端點｜{len(ALL_SCHOOLS)} 校名單",
+    f"💾 本機永久資料夾：{USER_DATA_DIR}｜載入 {len(RAW_POOL)} 筆公告｜{len(TRACKER.sites)} 校端點｜{len(ALL_SCHOOLS)} 校名單｜Schema v{DATA_SCHEMA_VERSION}",
     "ok",
 )
 
@@ -347,7 +370,7 @@ clog(
 async def _execute_full_crawl(job: CrawlJob) -> None:
     global RAW_POOL, LAST_FILTERED, POOL_VERSION
     req = job.req
-    collected: List[Announcement] = [] if req.clear_previous else [Announcement(**a.to_dict()) for a in RAW_POOL]
+    collected: List[Announcement] = [] if req.clear_previous else [Announcement.from_dict(a.to_dict()) for a in RAW_POOL]
 
     target_cities = list(dict.fromkeys([c.strip() for c in (req.crawl_cities or []) if c.strip()] + ([req.crawl_city.strip()] if req.crawl_city.strip() else [])))
     target_levels = list(dict.fromkeys([normalize_level(l) for l in (req.crawl_levels or []) if l.strip()]))
@@ -514,14 +537,10 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
 
         # 自動存回本機 JSON 並同步更新增量基準庫，下次可直接增量追蹤（嚴格雙鍵去重 0 重複）
         try:
-            PRECRAWLED_PATH.parent.mkdir(parents=True, exist_ok=True)
-            PRECRAWLED_PATH.write_text(
-                json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
-                encoding="utf-8",
-            )
+            _persist_pool_atomic()
             new_l, upd_p, _ = TRACKER.diff_announcements(RAW_POOL)
             TRACKER.commit_diff(job.job_id, new_l, upd_p, record_events=(len(new_l) + len(upd_p) <= 150))
-            clog("系統", f"💾 已寫入本機永久資料庫：{PRECRAWLED_PATH}（{len(RAW_POOL)} 筆｜新增基準 {len(new_l)}、更新 {len(upd_p)}）", "ok")
+            clog("系統", f"💾 已原子寫入本機永久資料庫：{PRECRAWLED_PATH}（{len(RAW_POOL)} 筆｜新增基準 {len(new_l)}、更新 {len(upd_p)}）", "ok")
         except Exception as save_exc:
             clog("系統", f"⚠️ 存檔至本機永久資料庫失敗：{save_exc}", "warn")
 
@@ -620,12 +639,20 @@ async def api_stats() -> Dict[str, Any]:
         "covered_cities": covered_cities,
         "grade_counts": dict(grade_counts),
         "freshness_counts": dict(fresh_counts),
+        "tier_counts": {
+            "active": fresh_counts.get("active", 0),
+            "recent": fresh_counts.get("recent", 0),
+            "archive": fresh_counts.get("archive", 0),
+        },
         "multi_source_count": multi_source,
         "portals_supported": 20,
         "pool_by_city": dict(pool_city.most_common(22)),
         "tracker_summary": TRACKER.summary_stats(),
         "active_crawl_op": CRAWL_GUARD.public_state(),
         "version": APP_VERSION_TAG,
+        "schema_version": DATA_SCHEMA_VERSION,
+        "classifier_version": CLASSIFIER_VERSION,
+        "lineage": load_lineage_summary(USER_DATA_DIR),
         "user_data_dir": str(USER_DATA_DIR),
     }
 
@@ -722,9 +749,11 @@ def _sort_announcements(items: List[Announcement], sort_by: str) -> List[Announc
     if mode == "city":
         out.sort(key=lambda a: (a.city, a.school_name, "" if not a.published_date else "0", a.title))
         return out
-    # 預設 score：關聯度高→低，同分依信效度與公告日期新→舊
+    # 預設 score：優先現行 → 近期 → 歷史封存，再依關聯度、信效度與公告日期新→舊
+    _tier_rank = {"active": 2, "recent": 1, "archive": 0}
     out.sort(
         key=lambda a: (
+            _tier_rank.get(a.freshness_status, 1),
             a.relevance_score,
             a.confidence_score,
             1 if a.published_date else 0,
@@ -743,11 +772,12 @@ async def api_pool(
     only_with_date: bool = False,
     min_confidence: str = "",
     exclude_archive: bool = False,
+    freshness_tier: str = "",
     sort_by: str = "default",
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=30, ge=1, le=200),
 ) -> Dict[str, Any]:
-    """回傳整組已爬公告名單（支援快速搜尋、公告日期區間、信效度篩選與多種排序）。"""
+    """回傳整組已爬公告名單（支援快速搜尋、公告日期區間、信效度、分層現行／近期／歷史封存篩選與多種排序）。"""
     items = RAW_POOL
     kw = q.strip().lower()
     if kw:
@@ -769,7 +799,12 @@ async def api_pool(
         items = [a for a in items if a.confidence_grade == "A"]
     elif mc == "B":
         items = [a for a in items if a.confidence_grade in ("A", "B")]
-    if exclude_archive:
+    ft = freshness_tier.strip().lower()
+    if ft == "current":
+        items = [a for a in items if a.freshness_status != "archive"]
+    elif ft in ("active", "recent", "archive"):
+        items = [a for a in items if a.freshness_status == ft]
+    elif exclude_archive:
         items = [a for a in items if a.freshness_status != "archive"]
     if sort_by in ("date_desc", "date_asc", "city", "confidence"):
         items = _sort_announcements(items, sort_by)
@@ -788,7 +823,7 @@ async def api_pool(
 
 @app.post("/api/filter")
 async def api_filter(req: FilterRequest) -> Dict[str, Any]:
-    """後置規則篩選（內建 LRU 結果快取＋公告日期區間篩選＋信效度篩選＋精簡分批緩衝）。"""
+    """後置規則篩選（內建 LRU 結果快取＋公告日期區間篩選＋信效度篩選＋分層現行／近期／封存切換＋精簡分批緩衝）。"""
     global LAST_FILTERED
     t0 = time.monotonic()
     norm_levels = tuple(sorted({normalize_level(x) for x in req.levels if x}))
@@ -800,6 +835,7 @@ async def api_filter(req: FilterRequest) -> Dict[str, Any]:
     norm_df = req.date_from.strip()
     norm_dt = req.date_to.strip()
     norm_mc = (req.min_confidence or "").strip().upper()
+    norm_ft = (req.freshness_tier or "").strip().lower()
     norm_sort = (req.sort_by or "score").strip().lower()
     limit = max(1, min(req.limit, 200))
     offset = max(0, req.offset)
@@ -822,6 +858,7 @@ async def api_filter(req: FilterRequest) -> Dict[str, Any]:
         req.only_with_date,
         norm_mc,
         req.exclude_archive,
+        norm_ft,
         norm_sort,
     )
 
@@ -847,10 +884,11 @@ async def api_filter(req: FilterRequest) -> Dict[str, Any]:
             only_with_date=req.only_with_date,
             min_confidence=norm_mc,
             exclude_archive=req.exclude_archive,
+            freshness_tier=norm_ft,
         )
         matched = []
         for a in RAW_POOL:
-            ok, scored = classify_and_score(Announcement(**a.to_dict()), query)
+            ok, scored = classify_and_score(Announcement.from_dict(a.to_dict()), query)
             if ok:
                 matched.append(scored)
         matched = deduplicate_announcements(matched)
@@ -925,7 +963,7 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
         )
         candidates: List[Announcement] = []
         for a in RAW_POOL:
-            ok, _ = classify_and_score(Announcement(**a.to_dict()), struct_query)
+            ok, _ = classify_and_score(Announcement.from_dict(a.to_dict()), struct_query)
             if ok:
                 candidates.append(a)
 
@@ -967,10 +1005,7 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
                 POOL_VERSION += 1
                 FILTER_CACHE.clear()
                 try:
-                    PRECRAWLED_PATH.write_text(
-                        json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
-                        encoding="utf-8",
-                    )
+                    _persist_pool_atomic()
                 except Exception:
                     pass
 
@@ -999,7 +1034,7 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
         )
         hits: List[Announcement] = []
         for a in candidates:
-            ok, scored = classify_and_score(Announcement(**a.to_dict()), final_query)
+            ok, scored = classify_and_score(Announcement.from_dict(a.to_dict()), final_query)
             if ok:
                 hits.append(scored)
         hits = deduplicate_announcements(hits)
@@ -1245,7 +1280,7 @@ def _match_watch_filter(ann: Announcement, wf: Dict[str, Any]) -> Tuple[bool, An
         exclude_kindergarten=bool(wf.get("exclude_kindergarten", True)),
         exclude_archive=True,
     )
-    copy = Announcement(**ann.to_dict())
+    copy = Announcement.from_dict(ann.to_dict())
     return classify_and_score(copy, q)
 
 
@@ -1463,12 +1498,8 @@ async def _execute_incremental_scan(
             FILTER_CACHE.clear()
             LAST_FILTERED = list(RAW_POOL)
             try:
-                PRECRAWLED_PATH.parent.mkdir(parents=True, exist_ok=True)
-                PRECRAWLED_PATH.write_text(
-                    json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
-                    encoding="utf-8",
-                )
-                clog("系統", f"💾 已合併 {len(delta_items)} 筆新變動並存回本機永久庫（目前總計 {len(RAW_POOL)} 筆）", "ok")
+                _persist_pool_atomic()
+                clog("系統", f"💾 已原子合併 {len(delta_items)} 筆新變動並存回本機永久庫（目前總計 {len(RAW_POOL)} 筆）", "ok")
             except Exception as save_exc:
                 clog("系統", f"⚠️ 本機永久庫存檔失敗：{save_exc}", "warn")
 
@@ -1803,6 +1834,7 @@ async def _run_serialized_cloud_publish(
     cfg_override: Optional[Dict[str, Any]] = None,
     force_push: bool = False,
 ) -> Tuple[bool, str, Dict[str, Any]]:
+    global RAW_POOL, LAST_FILTERED, POOL_VERSION
     async with _get_cloud_push_lock():
         CLOUD_SCHED_RT.is_pushing = True
         try:
@@ -1816,10 +1848,68 @@ async def _run_serialized_cloud_publish(
                 out_dir=APP_DIR / "cloud_site" / "data",
                 force_push=force_push,
             )
+            # 雙向收斂：將跨版升級＋融合線上獨有資料後的最終結果回寫本機永久庫與指紋庫（確保本機與線上永遠一致）
+            reconciled_objs = details.pop("reconciled_objs", None) if isinstance(details, dict) else None
+            if ok and isinstance(reconciled_objs, list) and reconciled_objs:
+                prev_cnt = len(RAW_POOL)
+                RAW_POOL = reconciled_objs
+                POOL_VERSION += 1
+                FILTER_CACHE.clear()
+                LAST_FILTERED = list(RAW_POOL)
+                try:
+                    _persist_pool_atomic()
+                    migrate_tracker_state(USER_DATA_DIR, RAW_POOL)
+                    TRACKER.load()
+                    lrep = details.get("lineage_report") if isinstance(details, dict) else None
+                    if isinstance(lrep, dict):
+                        save_lineage_summary(
+                            USER_DATA_DIR,
+                            lrep,
+                            note=f"雙向收斂回寫（原 {prev_cnt} → {len(RAW_POOL)} 筆・來源 {updated_by}）",
+                        )
+                    clog(
+                        "GitHub",
+                        f"🔁 雙向收斂完成：已將融合升級後之 {len(RAW_POOL)} 筆資料回寫本機永久庫並對齊指紋（0 重複）",
+                        "ok",
+                    )
+                except Exception as conv_exc:
+                    clog("GitHub", f"⚠️ 雙向收斂回寫本機時發生異常：{conv_exc}", "warn")
             CLOUD_SCHED_RT.last_status = f"{'✅' if ok else '❌'} {msg}"
             return ok, msg, details
         finally:
             CLOUD_SCHED_RT.is_pushing = False
+
+
+@app.post("/api/data/reconcile")
+async def api_data_reconcile() -> Dict[str, Any]:
+    """手動一鍵執行跨版本資料校驗、無損重分類升級、滾動備份、雙階段 0 重複融合與指紋庫對齊（與爬蟲全域互斥）。"""
+    global RAW_POOL, LAST_FILTERED, POOL_VERSION
+    op_id = uuid.uuid4().hex[:8]
+    ok_lock, busy_msg = CRAWL_GUARD.try_acquire("reconcile", op_id, "跨版本校驗升級")
+    if not ok_lock:
+        raise HTTPException(status_code=409, detail=busy_msg)
+    try:
+        summary = run_local_data_migration(
+            BUNDLED_DATA_DIR,
+            USER_DATA_DIR,
+            force=True,
+            reason="manual_reconcile",
+        )
+        RAW_POOL = _base_tag_pool(load_precrawled_announcements())
+        POOL_VERSION += 1
+        FILTER_CACHE.clear()
+        LAST_FILTERED = list(RAW_POOL)
+        TRACKER.load()
+        TRACKER.seed_from_pool(RAW_POOL)
+        return {
+            "ok": True,
+            "summary": summary,
+            "pool_total": len(RAW_POOL),
+            "schema_version": DATA_SCHEMA_VERSION,
+            "classifier_version": CLASSIFIER_VERSION,
+        }
+    finally:
+        CRAWL_GUARD.release("reconcile", op_id)
 
 
 async def _cloud_publish_scheduler_loop(run_immediately: bool = False) -> None:

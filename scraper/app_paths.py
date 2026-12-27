@@ -142,41 +142,21 @@ def migrate_and_merge_seed_data(
                         u_sites[code] = b_rec
                         added_sites += 1
                 if added_sites > 0:
-                    user_scan.write_text(json.dumps(u_st, ensure_ascii=False, indent=2), encoding="utf-8")
+                    from .data_migrator import atomic_write_json
+
+                    atomic_write_json(user_scan, u_st, indent=2, chmod_0600=True)
                     info["sites_merged"] = added_sites
             except Exception:
                 pass
 
-    # 3. 合併 precrawled_announcements.json（記錄已合併過的 seed hash，避免每次啟動重複重跑）
-    bundled_anns = bundled_data_dir / "precrawled_announcements.json"
-    user_anns = udir / "precrawled_announcements.json"
-    seed_meta_path = udir / ".seed_meta.json"
+    # 3. 統一交由跨版本自洽遷移引擎處理（滾動備份＋前後相容讀取＋重分類升級＋雙階段 0 重複融合＋指紋庫對齊）
+    try:
+        from .data_migrator import run_local_data_migration
 
-    if bundled_anns.exists():
-        b_hash = _file_sha256_short(bundled_anns)
-        prev_meta: Dict[str, str] = {}
-        if seed_meta_path.exists():
-            try:
-                prev_meta = json.loads(seed_meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                prev_meta = {}
-
-        if not user_anns.exists():
-            shutil.copy2(bundled_anns, user_anns)
-            seed_meta_path.write_text(json.dumps({"merged_seed_hash": b_hash}, indent=2), encoding="utf-8")
-            info["migrated_files"].append("precrawled_announcements.json")  # type: ignore[union-attr]
-        elif prev_meta.get("merged_seed_hash") != b_hash:
-            try:
-                from .dedup import strict_deduplicate_announcements
-                from .models import Announcement
-
-                u_list = [Announcement(**x) for x in json.loads(user_anns.read_text(encoding="utf-8")) if isinstance(x, dict)]
-                b_list = [Announcement(**x) for x in json.loads(bundled_anns.read_text(encoding="utf-8")) if isinstance(x, dict)]
-                merged, _stats = strict_deduplicate_announcements(u_list + b_list)
-                user_anns.write_text(json.dumps([a.to_dict() for a in merged], ensure_ascii=False), encoding="utf-8")
-                seed_meta_path.write_text(json.dumps({"merged_seed_hash": b_hash}, indent=2), encoding="utf-8")
-                info["seed_merged"] = True
-            except Exception:
-                pass
+        mig = run_local_data_migration(bundled_data_dir, udir, force=False, reason="startup")
+        info["seed_merged"] = bool(mig.get("migrated_now"))
+        info["lineage"] = mig
+    except Exception:
+        pass
 
     return info

@@ -178,8 +178,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.12）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.12・十二年國教領域／群科按鈕＋手機響應式卡片排版）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.13）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.13・十二年國教領域／群科按鈕＋手機響應式卡片排版）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>
@@ -284,9 +284,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <option value="B">信效度：中高以上（A+B 級）</option>
             <option value="A">信效度：僅高信度（A 級 ≥80分）</option>
           </select>
-          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
-            <input id="excArchive" type="checkbox" checked onchange="runSearch(0)" /> 排除過期歷史公告（2024 以前）
-          </label>
+          <select id="freshTierSel" onchange="runSearch(0)" style="margin-bottom:5px;" title="所有歷史資料皆完整保留並自動升級，可隨時一鍵切回歷史封存">
+            <option value="current" selected>🟢 現行＋近期（預設優先現行）</option>
+            <option value="active">⚡ 僅看現行</option>
+            <option value="all">📦 全部（含歷史封存）</option>
+            <option value="archive">📦 僅看歷史封存</option>
+          </select>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
             <input id="incRes" type="checkbox" onchange="runSearch(0)" /> 包含已放榜／錄取名單公告
           </label>
@@ -809,7 +812,7 @@ function resetFilters() {
   document.getElementById("ownSel").value = "全部";
   document.getElementById("kwInput").value = "";
   document.getElementById("minConfSel").value = "";
-  document.getElementById("excArchive").checked = true;
+  document.getElementById("freshTierSel").value = "current";
   document.getElementById("incRes").checked = false;
   document.getElementById("excKinder").checked = true;
   document.getElementById("dateFrom").value = "";
@@ -834,7 +837,12 @@ function renderTrustBadges(a) {
   else if (g === "B") out += `<span class="tag tag-grade-b" title="中信度 ${sc}/100 分">✓ B級 ${sc}分</span>`;
   else if (g === "C") out += `<span class="tag tag-grade-c" title="待核對 ${sc}/100 分">⚠ C級 ${sc}分</span>`;
   if ((a.multi_src || 0) >= 2) out += `<span class="tag tag-multi" title="跨來源比對確認">🔗 跨來源×${a.multi_src}</span>`;
-  if (a.freshness === "archive") out += '<span class="tag tag-archive" title="2024 以前或 113 學年以前之歷史公告">🕰 歷史</span>';
+  if (a.freshness === "active") out += '<span class="tag" style="border-color:rgba(16,185,129,0.4);color:var(--ok);background:rgba(16,185,129,0.1);">🟢 現行</span>';
+  else if (a.freshness === "recent") out += '<span class="tag" style="border-color:rgba(245,158,11,0.4);color:var(--warn);background:rgba(245,158,11,0.1);">🟡 近期</span>';
+  else if (a.freshness === "archive") out += '<span class="tag tag-archive">📦 歷史封存</span>';
+  if (a.origin_ver && a.upgraded_by && a.origin_ver !== a.upgraded_by) {
+    out += `<span class="tag" style="border-color:rgba(59,130,246,0.35);color:var(--primary);background:rgba(59,130,246,0.08);">⬆️ 自${esc(a.origin_ver)}升級</span>`;
+  }
   return out;
 }
 
@@ -1032,7 +1040,7 @@ function executeFilterCore(offset, usePdf) {
   const own = document.getElementById("ownSel").value;
   const baseKw = document.getElementById("kwInput").value.trim().toLowerCase();
   const minConf = (document.getElementById("minConfSel") || {}).value || "";
-  const excArchive = (document.getElementById("excArchive") || {}).checked !== false;
+  const freshTier = (document.getElementById("freshTierSel") || {}).value || "current";
   const incRes = document.getElementById("incRes").checked;
   const excKinder = document.getElementById("excKinder").checked;
   const dateFrom = (document.getElementById("dateFrom") || {}).value || "";
@@ -1050,7 +1058,9 @@ function executeFilterCore(offset, usePdf) {
   for (const a of ALL_ANNS) {
     if (a.is_result && !incRes) continue;
     if (a.is_kinder && excKinder) continue;
-    if (excArchive && a.freshness === "archive") continue;
+    if (freshTier === "current" && a.freshness === "archive") continue;
+    if (freshTier === "active" && a.freshness !== "active") continue;
+    if (freshTier === "archive" && a.freshness !== "archive") continue;
     if (minConf === "A" && a.conf_grade !== "A") continue;
     if (minConf === "B" && a.conf_grade !== "A" && a.conf_grade !== "B") continue;
     if (onlyWithDate || dateFrom || dateTo) {
@@ -1240,7 +1250,9 @@ async function boot() {
     conf_grade: r[16] || "",
     conf_score: r[17] || 0,
     multi_src: r[18] || 1,
-    freshness: r[19] || "recent"
+    freshness: r[19] || "recent",
+    origin_ver: Array.isArray(r[20]) ? (r[20][2] || "") : "",
+    upgraded_by: Array.isArray(r[20]) ? (r[20][3] || "") : ""
   }));
 
   const byCity = {};
@@ -1385,6 +1397,13 @@ def build() -> None:
             int(a.get("confidence_score") or 0),
             len(a.get("verified_sources") or []) or 1,
             a.get("freshness_status", "recent"),
+            [
+                str(a.get("uid") or ""),
+                int(a.get("schema_version") or 1),
+                str(a.get("origin_version") or ""),
+                str(a.get("upgraded_by_version") or ""),
+                str(a.get("first_seen_at") or "")[:10],
+            ],
         ]
         for a in anns_raw
     ]

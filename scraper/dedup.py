@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlparse
@@ -180,14 +181,42 @@ def _prefer_iso_date(d1: str, d2: str) -> str:
     return iso1 or iso2
 
 
+def compute_announcement_uid(ann: Announcement) -> str:
+    """產生跨版本穩定、確定性的公告唯一識別碼（16 碼 SHA-256 hex）。"""
+    ukey = canonical_url_key(ann.url or "")
+    ckey = canonical_content_key(ann)
+    seed = f"u:{ukey}" if ukey else (f"c:{ckey}" if ckey else f"f:{ann.city}|{ann.school_name}|{ann.title}")
+    return hashlib.sha256(seed.encode("utf-8", "ignore")).hexdigest()[:16]
+
+
+def _pick_earliest_ts(t1: str, t2: str) -> str:
+    a, b = (t1 or "").strip(), (t2 or "").strip()
+    if a and b:
+        return min(a, b)
+    return a or b
+
+
+def _pick_latest_ts(t1: str, t2: str) -> str:
+    a, b = (t1 or "").strip(), (t2 or "").strip()
+    if a and b:
+        return max(a, b)
+    return a or b
+
+
+def _ver_tuple(tag: str) -> Tuple[int, ...]:
+    nums = re.findall(r"\d+", str(tag or ""))
+    return tuple(int(n) for n in nums) if nums else (0,)
+
+
 def merge_announcement_pair(base: Announcement, inc: Announcement) -> Announcement:
-    """將兩筆判定為同一則公告的紀錄嚴謹合併，只升不降，保留所有有效欄位與多來源證據。"""
-    # 決定哪一筆當主體（優先單筆 HTML 詳情頁、其次已爬內文、其次高信度分）
+    """將兩筆判定為同一則公告的紀錄嚴謹合併（CRDT Join-Semilattice：只升不降，保留所有有效欄位、血統與未來欄位）。"""
+    # 決定哪一筆當主體（優先單筆 HTML 詳情頁、其次已爬內文、其次高信度分、其次較高 schema_version）
     b_rank = (
         _url_quality_rank(base.url),
         1 if (base.body_fetched and base.body_text) else 0,
         1 if (base.pdf_fetched and base.pdf_text) else 0,
         int(base.confidence_score or 0),
+        int(base.schema_version or 1),
         len(base.body_text or ""),
     )
     i_rank = (
@@ -195,10 +224,11 @@ def merge_announcement_pair(base: Announcement, inc: Announcement) -> Announceme
         1 if (inc.body_fetched and inc.body_text) else 0,
         1 if (inc.pdf_fetched and inc.pdf_text) else 0,
         int(inc.confidence_score or 0),
+        int(inc.schema_version or 1),
         len(inc.body_text or ""),
     )
     primary, secondary = (base, inc) if b_rank >= i_rank else (inc, base)
-    merged = Announcement(**primary.to_dict())
+    merged = Announcement.from_dict(primary.to_dict())
 
     # 若次要紀錄是附件檔連結（如 .odt/.pdf），自動收錄進 attachment_urls 而不流失！
     if secondary.url and _url_quality_rank(secondary.url) == 2:
@@ -261,6 +291,29 @@ def merge_announcement_pair(base: Announcement, inc: Announcement) -> Announceme
     merged.verified_sources = src_seen[:6]
 
     merged.relevance_score = max(float(merged.relevance_score or 0), float(secondary.relevance_score or 0))
+
+    # 單調血統與未來欄位合併（CRDT：保留最早來源與最新升級版本，透傳未知欄位）
+    merged.schema_version = max(int(base.schema_version or 1), int(inc.schema_version or 1))
+    merged.classifier_version = max(str(base.classifier_version or ""), str(inc.classifier_version or ""))
+    merged.first_seen_at = _pick_earliest_ts(base.first_seen_at, inc.first_seen_at)
+    merged.last_seen_at = _pick_latest_ts(base.last_seen_at, inc.last_seen_at)
+
+    # origin_version 優先保留最早版本號（方便追溯「自 v5.6 升級」）
+    o_cands = [v for v in (base.origin_version, inc.origin_version) if v]
+    if o_cands:
+        merged.origin_version = min(o_cands, key=_ver_tuple)
+    u_cands = [v for v in (base.upgraded_by_version, inc.upgraded_by_version) if v]
+    if u_cands:
+        merged.upgraded_by_version = max(u_cands, key=_ver_tuple)
+
+    # 透傳保留未來版本新增之未知欄位（primary 優先覆蓋同名鍵，絕不遺失）
+    merged_extra: Dict[str, object] = {}
+    if isinstance(secondary.extra_fields, dict):
+        merged_extra.update(secondary.extra_fields)
+    if isinstance(primary.extra_fields, dict):
+        merged_extra.update(primary.extra_fields)
+    merged.extra_fields = merged_extra
+    merged.uid = compute_announcement_uid(merged)
     return merged
 
 
@@ -268,14 +321,15 @@ def strict_deduplicate_announcements(
     anns: List[Announcement],
 ) -> Tuple[List[Announcement], Dict[str, int]]:
     """
-    對公告清單執行嚴謹雙鍵去重與品質合併：
+    對公告清單執行嚴謹三鍵去重與品質合併：
       1. 濾除無效空標題紀錄
-      2. 以 `canonical_url_key`（正規化詳情頁網址）與 `canonical_content_key`（縣市＋標準校名＋語意標題）雙向索引碰撞
-      3. 兩者任一命中即合併為單一高信度紀錄，並回傳 `(deduped_list, stats)`
+      2. 以 `uid`、`canonical_url_key`（正規化詳情頁網址）與 `canonical_content_key`（縣市＋標準校名＋語意標題）三向索引碰撞
+      3. 任一命中即以 CRDT 單調原則合併為單一高信度紀錄，並回傳 `(deduped_list, stats)`
     """
     records: List[Optional[Announcement]] = []
     by_url: Dict[str, int] = {}
     by_content: Dict[str, int] = {}
+    by_uid: Dict[str, int] = {}
 
     dropped_invalid = 0
     merged_by_url = 0
@@ -290,6 +344,8 @@ def strict_deduplicate_announcements(
 
         ukey = canonical_url_key(ann.url or "")
         ckey = canonical_content_key(ann)
+        uid_k = (ann.uid or "").strip() or compute_announcement_uid(ann)
+        ann.uid = uid_k
 
         hit_idx: Optional[int] = None
         if ukey and ukey in by_url:
@@ -298,35 +354,43 @@ def strict_deduplicate_announcements(
         elif ckey and ckey in by_content:
             hit_idx = by_content[ckey]
             merged_by_content += 1
+        elif uid_k and uid_k in by_uid:
+            hit_idx = by_uid[uid_k]
+            merged_by_url += 1
 
         if hit_idx is not None:
             existing = records[hit_idx]
             assert existing is not None
             # 若同時命中兩筆不同索引（例如 URL 指向 A、Content 指向 B），把 B 也併入 A 徹底消重
-            other_idx = by_content.get(ckey) if (ukey and ukey in by_url and ckey and ckey in by_content) else None
+            other_candidates = []
+            for idx_cand in (by_content.get(ckey) if ckey else None, by_uid.get(uid_k) if uid_k else None):
+                if idx_cand is not None and idx_cand != hit_idx and idx_cand not in other_candidates:
+                    other_candidates.append(idx_cand)
+
             combined = merge_announcement_pair(existing, ann)
-            if other_idx is not None and other_idx != hit_idx and records[other_idx] is not None:
-                combined = merge_announcement_pair(combined, records[other_idx])  # type: ignore[arg-type]
-                records[other_idx] = None
-                for k, v in list(by_url.items()):
-                    if v == other_idx:
-                        by_url[k] = hit_idx
-                for k, v in list(by_content.items()):
-                    if v == other_idx:
-                        by_content[k] = hit_idx
-                merged_by_content += 1
+            for other_idx in other_candidates:
+                if records[other_idx] is not None:
+                    combined = merge_announcement_pair(combined, records[other_idx])  # type: ignore[arg-type]
+                    records[other_idx] = None
+                    for mapping in (by_url, by_content, by_uid):
+                        for k, v in list(mapping.items()):
+                            if v == other_idx:
+                                mapping[k] = hit_idx
+                    merged_by_content += 1
 
             records[hit_idx] = combined
             new_u = canonical_url_key(combined.url or "")
             new_c = canonical_content_key(combined)
-            if ukey:
-                by_url[ukey] = hit_idx
-            if new_u:
-                by_url[new_u] = hit_idx
-            if ckey:
-                by_content[ckey] = hit_idx
-            if new_c:
-                by_content[new_c] = hit_idx
+            new_uid = combined.uid or compute_announcement_uid(combined)
+            for k in (ukey, new_u):
+                if k:
+                    by_url[k] = hit_idx
+            for k in (ckey, new_c):
+                if k:
+                    by_content[k] = hit_idx
+            for k in (uid_k, new_uid):
+                if k:
+                    by_uid[k] = hit_idx
         else:
             idx = len(records)
             records.append(ann)
@@ -334,6 +398,8 @@ def strict_deduplicate_announcements(
                 by_url[ukey] = idx
             if ckey:
                 by_content[ckey] = idx
+            if uid_k:
+                by_uid[uid_k] = idx
 
     out = [r for r in records if r is not None]
     stats = {

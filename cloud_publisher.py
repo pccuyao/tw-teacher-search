@@ -124,9 +124,9 @@ def save_cloud_config(updates: Dict[str, Any], config_path: Optional[Path] = Non
         cfg["publish_interval_minutes"] = max(5, min(int(cfg.get("publish_interval_minutes") or 60), 1440))
     except Exception:
         cfg["publish_interval_minutes"] = 60
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-    _chmod_owner_only(path)
+    from scraper.data_migrator import atomic_write_json
+
+    atomic_write_json(path, cfg, indent=2, chmod_0600=True)
     if any(k in _USER_CONFIG_KEYS for k in updates.keys()):
         tok_state = "已儲存金鑰" if str(cfg.get("token") or "").strip() else "未設定金鑰"
         sched_lbl = (
@@ -139,7 +139,7 @@ def save_cloud_config(updates: Dict[str, Any], config_path: Optional[Path] = Non
             f"💾 已更新本機永久推播設定（repo={cfg['repo']}@{cfg['branch']}｜{tok_state}｜"
             f"獨立定時推={sched_lbl}｜增量自動推={'開' if cfg.get('auto_publish_on_watch') else '關'}｜"
             f"全爬自動推={'開' if cfg.get('auto_publish_on_full_crawl') else '關'}｜"
-            f"雙向去重={'開' if cfg.get('merge_with_remote', True) else '關'}）",
+            f"雙向收斂={'開' if cfg.get('merge_with_remote', True) else '關'}）",
             "ok",
         )
     return cfg
@@ -162,8 +162,11 @@ def public_cloud_config(cfg: Dict[str, Any], user_data_dir: Optional[Path] = Non
     return out
 
 
-def _compact_row_to_announcement(r: list) -> Optional[Announcement]:
-    """將雲端 20 欄精簡陣列還原為 Announcement 物件，供線上／線下嚴格去重合併使用。"""
+def _compact_row_to_announcement(
+    r: list,
+    remote_meta: Optional[Dict[str, Any]] = None,
+) -> Optional[Announcement]:
+    """將雲端 20/21 欄精簡陣列還原為 Announcement 物件（自動識別舊版血統，供線上／線下雙向收斂使用）。"""
     if not isinstance(r, list) or len(r) < 10 or not r[8]:
         return None
     atts = []
@@ -173,6 +176,35 @@ def _compact_row_to_announcement(r: list) -> Optional[Announcement]:
                 atts.append({"name": str(item[0]), "url": str(item[1])})
     snippet = str(r[13]) if len(r) > 13 and r[13] else ""
     pdf_txt = str(r[14]) if len(r) > 14 and r[14] else ""
+
+    rmeta = remote_meta or {}
+    rm_ver_raw = str(rmeta.get("release_tag") or rmeta.get("version") or "5.6").strip()
+    rm_ver_tag = rm_ver_raw if rm_ver_raw.startswith("v") else f"v{rm_ver_raw}"
+    rm_schema = int(rmeta.get("schema_version") or 1)
+    rm_cls = str(rmeta.get("classifier_version") or "")
+
+    # 讀取選用第 21 欄血統陣列 [uid, schema_ver, origin_ver, upgraded_by_ver, first_seen_date]
+    uid = ""
+    schema_ver = rm_schema
+    origin_ver = rm_ver_tag
+    upgraded_by = ""
+    first_seen = ""
+    if len(r) > 20 and isinstance(r[20], list):
+        lm = r[20]
+        if len(lm) > 0 and lm[0]:
+            uid = str(lm[0])
+        if len(lm) > 1 and lm[1]:
+            try:
+                schema_ver = int(lm[1])
+            except Exception:
+                pass
+        if len(lm) > 2 and lm[2]:
+            origin_ver = str(lm[2])
+        if len(lm) > 3 and lm[3]:
+            upgraded_by = str(lm[3])
+        if len(lm) > 4 and lm[4]:
+            first_seen = str(lm[4])
+
     return Announcement(
         city=str(r[0] or ""),
         levels=[x for x in str(r[1] or "").split("/") if x],
@@ -196,6 +228,12 @@ def _compact_row_to_announcement(r: list) -> Optional[Announcement]:
         confidence_grade=str(r[16] or "") if len(r) > 16 else "",
         confidence_score=int(r[17] or 0) if len(r) > 17 else 0,
         freshness_status=str(r[19] or "recent") if len(r) > 19 else "recent",
+        uid=uid,
+        schema_version=schema_ver,
+        classifier_version=rm_cls,
+        origin_version=origin_ver,
+        upgraded_by_version=upgraded_by,
+        first_seen_at=first_seen,
     )
 
 
@@ -206,9 +244,10 @@ async def _fetch_remote_state(
     prefix: str,
     headers: Dict[str, str],
     need_rows: bool,
-) -> Tuple[str, List[Announcement]]:
-    """讀取線上 GitHub 目前的 meta.json data_hash，必要時讀取線上 announcements.json.gz 供雙向去重。"""
+) -> Tuple[str, Dict[str, Any], List[Announcement]]:
+    """讀取線上 GitHub 目前的 meta.json（含 schema_version 與 lineage_log），必要時讀取 announcements.json.gz 供雙向收斂。"""
     remote_hash = ""
+    remote_meta: Dict[str, Any] = {}
     remote_anns: List[Announcement] = []
     try:
         rm = await client.get(
@@ -219,9 +258,11 @@ async def _fetch_remote_state(
         if rm.status_code == 200:
             raw_m = base64.b64decode(rm.json().get("content") or "")
             m_obj = json.loads(raw_m.decode("utf-8"))
-            remote_hash = str(m_obj.get("data_hash") or "")
+            if isinstance(m_obj, dict):
+                remote_meta = m_obj
+                remote_hash = str(m_obj.get("data_hash") or "")
     except Exception:
-        return "", []
+        return "", {}, []
 
     if need_rows and remote_hash:
         try:
@@ -235,12 +276,12 @@ async def _fetch_remote_state(
                 rows = json.loads(raw_bytes.decode("utf-8"))
                 if isinstance(rows, list):
                     for r in rows:
-                        ann = _compact_row_to_announcement(r)
+                        ann = _compact_row_to_announcement(r, remote_meta=remote_meta)
                         if ann is not None:
                             remote_anns.append(ann)
         except Exception:
             pass
-    return remote_hash, remote_anns
+    return remote_hash, remote_meta, remote_anns
 
 
 async def publish_announcements_to_github(
@@ -254,12 +295,14 @@ async def publish_announcements_to_github(
     force_push: bool = False,
 ) -> Tuple[bool, str, Dict[str, Any]]:
     """
-    將本機資料庫經過「線上／線下嚴格去重與雜湊驗證」後原子推送至 GitHub 純靜態網站：
-    - 嚴格雙鍵去重（正規化網址鍵＋縣市標準校名語意標題鍵）
-    - 若啟用 merge_with_remote 且線上存在他機推播之差異版本，自動先合併去重再推送
-    - 若最終壓縮內容與線上 data_hash 完全一致（且非 force_push），自動略過冗餘提交
-    回傳 (ok, status_message, details_dict)。永不拋出未捕捉例外，確保不影響本機監視或 Webhook。
+    將本機資料庫經過「防降級檢查 ＋ 跨版本無損升級 ＋ 雙階段零重複合併 ＋ 雜湊冪等驗證」後原子推送至 GitHub：
+    - 防降級鎖：若線上資料 schema_version 高於本機版本（且非 force_push），拒絕覆蓋並警告升級本機程式
+    - 雙向收斂：若啟用 merge_with_remote，下載線上獨有／舊版資料一起升級融合，並回傳 reconciled_objs 供回寫本機
+    - 冪等跳過：若壓縮後與線上 data_hash 完全一致（且非 force_push），略過冗餘 Commit
     """
+    from scraper.data_migrator import upgrade_and_reconcile_announcements
+    from scraper.version import APP_VERSION_TAG, CLASSIFIER_VERSION, DATA_SCHEMA_VERSION
+
     cpath = config_path or get_cloud_sync_path()
     eff_out = out_dir or (get_user_data_dir() / "cloud_export_cache")
     cfg = load_cloud_config(cpath)
@@ -290,9 +333,8 @@ async def publish_announcements_to_github(
 
     t0 = time.monotonic()
     try:
-        valid_fields = set(Announcement.__dataclass_fields__.keys())
         local_objs = [
-            Announcement(**{k: v for k, v in d.items() if k in valid_fields})
+            Announcement.from_dict(d)
             for d in anns_dicts
             if isinstance(d, dict)
         ]
@@ -310,38 +352,74 @@ async def publish_announcements_to_github(
         base_api = f"https://api.github.com/repos/{repo}"
 
         async with httpx.AsyncClient(timeout=40.0) as client:
-            # 1. 讀取線上最新 meta（若線上版本與本機上次推送不同且開啟 merge_with_remote，抓回做嚴格雙向去重）
+            # 1. 讀取線上最新 meta（檢查防降級鎖＋決定是否拉回雙向融合）
             prev_pushed_hash = str(cfg.get("last_push_hash") or "")
-            remote_hash, remote_objs = await _fetch_remote_state(
+            remote_hash, remote_meta, remote_objs = await _fetch_remote_state(
                 client, base_api, branch, prefix, headers, need_rows=False
             )
-            clog("GitHub", f"🔍 檢查線上版本：remote_hash={remote_hash or '首次部署'}｜本機上次={prev_pushed_hash or '無'}")
+            remote_schema = int(remote_meta.get("schema_version") or 1) if remote_meta else 0
+            remote_cls = str(remote_meta.get("classifier_version") or "")
+            remote_ver = str(remote_meta.get("release_tag") or remote_meta.get("version") or "?")
+            clog(
+                "GitHub",
+                f"🔍 線上狀態：hash={remote_hash or '首次部署'}｜ver={remote_ver}｜schema=v{remote_schema or 1}｜本機={APP_VERSION_TAG}(schema v{DATA_SCHEMA_VERSION})",
+            )
+
+            # 防降級鎖：絕不允許舊版程式把線上更新的資料結構倒退覆蓋
+            if remote_schema > DATA_SCHEMA_VERSION and not force_push:
+                msg = (
+                    f"防降級保護已攔截：線上資料庫已升級至 Schema v{remote_schema}（{remote_ver}），"
+                    f"高於本機版本（Schema v{DATA_SCHEMA_VERSION} / {APP_VERSION_TAG}），請先更新本機程式再推播。"
+                )
+                clog("GitHub", f"🛡️ {msg}", "warn")
+                save_cloud_config(
+                    {"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg},
+                    cpath,
+                )
+                return False, msg, {"blocked_downgrade": True, "remote_schema": remote_schema}
+
             merged_remote_cnt = 0
-            if merge_remote and remote_hash and remote_hash != prev_pushed_hash:
-                clog("GitHub", "🔄 偵測到線上版本與本機紀錄不同，下載線上資料庫進行雙向嚴格去重...")
-                remote_hash, remote_objs = await _fetch_remote_state(
+            need_remote_upgrade = bool(
+                remote_hash and (
+                    remote_hash != prev_pushed_hash
+                    or remote_schema < DATA_SCHEMA_VERSION
+                    or remote_cls != CLASSIFIER_VERSION
+                )
+            )
+            if merge_remote and need_remote_upgrade:
+                clog("GitHub", f"🔄 偵測到線上資料需跨版融合（線上 {remote_ver} / schema v{remote_schema}），下載進行雙向收斂...")
+                remote_hash, remote_meta, remote_objs = await _fetch_remote_state(
                     client, base_api, branch, prefix, headers, need_rows=True
                 )
                 merged_remote_cnt = len(remote_objs)
-                clog("GitHub", f"📥 已讀取線上資料庫 {merged_remote_cnt} 筆，與本機 {len(local_objs)} 筆進行嚴謹校驗合併")
+                clog("GitHub", f"📥 已讀取線上 {merged_remote_cnt} 筆，與本機 {len(local_objs)} 筆進行跨版升級與雙階段零重複合併")
 
-            # 2. 本機（＋線上獨有）執行嚴謹雙鍵去重與品質合併（本機較豐富欄位優先保留）
-            combined_objs, dedup_stats = strict_deduplicate_announcements(local_objs + remote_objs)
-            for a in combined_objs:
-                a.confidence_score, a.confidence_grade = compute_confidence(a)
-            combined_objs.sort(key=lambda x: (x.is_result_notice, x.is_kindergarten, x.city, x.school_name, x.title))
-
-            dups_removed = int(dedup_stats.get("total_duplicates_removed") or 0)
-            clog("GitHub", f"🛡️ 嚴格雙鍵去重完成：{len(combined_objs)} 筆唯一公告（消重 {dups_removed} 筆｜驗證 0 重複）")
-            note = update_note.strip() or (
-                f"本機嚴格驗證推播（共 {len(combined_objs)} 筆・去重 {dups_removed} 筆）"
+            # 2. 跨版本無損升級 ＋ 雙階段零重複融合（CRDT 只升不降：本機與線上舊版資料一次升級並對齊）
+            combined_objs, rec_report = upgrade_and_reconcile_announcements(
+                local_objs + remote_objs,
+                source_version_hint=APP_VERSION_TAG,
+                force_reclassify=False,
             )
+            dups_removed = int(rec_report.get("dedup_removed") or 0)
+            upgraded_cnt = int(rec_report.get("upgraded_count") or 0)
+            tc = rec_report.get("tier_counts") or {}
+            clog(
+                "GitHub",
+                f"🛡️ 跨版融合驗證完成：{len(combined_objs)} 筆唯一公告（升級 {upgraded_cnt} 筆｜消重 {dups_removed} 筆｜"
+                f"現行 {tc.get('active', 0)} / 近期 {tc.get('recent', 0)} / 封存 {tc.get('archive', 0)}）",
+            )
+            note = update_note.strip() or (
+                f"跨版雙向融合推播（共 {len(combined_objs)} 筆・升級 {upgraded_cnt}・消重 {dups_removed}）"
+            )
+            prev_log = remote_meta.get("lineage_log") if isinstance(remote_meta.get("lineage_log"), list) else []
             meta = export_cloud_dataset(
                 data_dir=data_dir,
                 out_dir=eff_out,
                 update_note=note,
                 updated_by=updated_by,
                 anns_override=[a.to_dict() for a in combined_objs],
+                lineage_report=rec_report,
+                prev_lineage_log=prev_log,
             )
             clog(
                 "GitHub",
@@ -351,7 +429,7 @@ async def publish_announcements_to_github(
             # 3. 雜湊冪等檢查：若壓縮後資料庫與線上完全一致且非強制重推，直接略過冗餘 Commit
             if remote_hash and meta["data_hash"] == remote_hash and not force_push:
                 now_s = time.strftime("%Y-%m-%d %H:%M:%S")
-                same_msg = f"線上與本機資料完全一致（{len(combined_objs)} 筆・已驗證 0 重複，無需重推）"
+                same_msg = f"線上與本機資料完全一致（{len(combined_objs)} 筆・Schema v{DATA_SCHEMA_VERSION}・0 重複，無需重推）"
                 save_cloud_config(
                     {
                         "last_push_at": now_s,
@@ -368,7 +446,9 @@ async def publish_announcements_to_github(
                     "skipped_identical": True,
                     "commit_sha": cfg.get("last_push_sha", ""),
                     "meta": meta,
-                    "dedup_stats": dedup_stats,
+                    "lineage_report": rec_report,
+                    "remote_merged_count": merged_remote_cnt,
+                    "reconciled_objs": combined_objs if (merge_remote and merged_remote_cnt > 0) else None,
                 }
 
             anns_b64 = base64.b64encode((eff_out / "announcements.json.gz").read_bytes()).decode("ascii")
@@ -471,7 +551,9 @@ async def publish_announcements_to_github(
         return True, ok_msg, {
             "commit_sha": short_sha,
             "meta": meta,
-            "dedup_stats": dedup_stats,
+            "lineage_report": rec_report,
+            "remote_merged_count": merged_remote_cnt,
+            "reconciled_objs": combined_objs if merge_remote else None,
         }
     except Exception as exc:
         msg = f"推送異常 ({type(exc).__name__}: {str(exc)[:80]})"

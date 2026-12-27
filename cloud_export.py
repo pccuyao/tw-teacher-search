@@ -49,7 +49,18 @@ def _pack_atts(a: dict) -> list:
 
 
 def pack_announcement_row(a: dict) -> list:
-    """將單筆 Announcement dict 轉為前端共用 20 欄精簡陣列格式。"""
+    """
+    將單筆 Announcement dict 轉為前端共用精簡陣列格式：
+    - [0..19] 維持與 v5.6+ 完全向下相容之 20 欄結構
+    - [20]    新增精簡血統陣列 [uid, schema_ver, origin_ver, upgraded_by_ver, first_seen_date]（舊版自動忽略）
+    """
+    lineage_meta = [
+        str(a.get("uid") or ""),
+        int(a.get("schema_version") or 1),
+        str(a.get("origin_version") or ""),
+        str(a.get("upgraded_by_version") or ""),
+        str(a.get("first_seen_at") or "")[:10],
+    ]
     return [
         a.get("city", ""),
         "/".join(a.get("levels") or []),
@@ -71,6 +82,7 @@ def pack_announcement_row(a: dict) -> list:
         int(a.get("confidence_score") or 0),
         len(a.get("verified_sources") or []) or 1,
         a.get("freshness_status", "recent"),
+        lineage_meta,
     ]
 
 
@@ -80,8 +92,18 @@ def export_cloud_dataset(
     update_note: str = "資料庫已更新",
     updated_by: str = "admin",
     anns_override: Optional[List[dict]] = None,
+    lineage_report: Optional[Dict[str, Any]] = None,
+    prev_lineage_log: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """輸出 cloud_site/data/{meta.json, announcements.json.gz, schools.json.gz} 並回傳 meta。"""
+    from collections import Counter
+    from scraper.version import (
+        APP_VERSION_TAG,
+        CLASSIFIER_VERSION,
+        DATA_SCHEMA_VERSION,
+        MIN_READER_VERSION,
+    )
+
     out_dir.mkdir(parents=True, exist_ok=True)
 
     schools_raw = json.loads((data_dir / "schools.json").read_text(encoding="utf-8"))
@@ -129,14 +151,42 @@ def export_cloud_dataset(
     body_cnt = sum(1 for a in anns_raw if (a.get("body_text") or "").strip())
     sem_115_2 = sum(1 for a in anns_raw if "115-2" in (a.get("semesters") or []))
 
+    tier_counts = {"active": 0, "recent": 0, "archive": 0}
+    upgraded_from_counter: Counter[str] = Counter()
+    for a in anns_raw:
+        fs = str(a.get("freshness_status") or "recent")
+        if fs not in tier_counts:
+            fs = "recent"
+        tier_counts[fs] += 1
+        ov = str(a.get("origin_version") or "").strip()
+        uv = str(a.get("upgraded_by_version") or "").strip()
+        if ov and uv and ov != uv:
+            upgraded_from_counter[ov] += 1
+
     now_tw = datetime.now(TZ_TW)
     data_hash = hashlib.sha256(anns_bytes).hexdigest()[:16]
 
-    from scraper.version import APP_VERSION_TAG
+    lineage_log = list(prev_lineage_log or [])[:9]
+    lineage_log.insert(
+        0,
+        {
+            "at": now_tw.strftime("%Y-%m-%d %H:%M"),
+            "app": APP_VERSION_TAG,
+            "schema": DATA_SCHEMA_VERSION,
+            "cls": CLASSIFIER_VERSION,
+            "total": tot_anns,
+            "upgraded": int((lineage_report or {}).get("upgraded_count") or 0),
+            "dedup": int((lineage_report or {}).get("dedup_removed") or 0),
+            "by": updated_by,
+        },
+    )
 
     meta: Dict[str, Any] = {
         "version": APP_VERSION_TAG.lstrip("v"),
         "release_tag": APP_VERSION_TAG,
+        "schema_version": DATA_SCHEMA_VERSION,
+        "classifier_version": CLASSIFIER_VERSION,
+        "min_reader_version": MIN_READER_VERSION,
         "crawled_at": now_tw.strftime("%Y-%m-%d %H:%M (UTC+8)"),
         "updated_iso": now_tw.isoformat(timespec="seconds"),
         "updated_epoch": int(now_tw.timestamp()),
@@ -146,6 +196,8 @@ def export_cloud_dataset(
         "total_schools": len(schools_raw),
         "total_announcements": tot_anns,
         "active_announcements": active_cnt,
+        "tier_counts": tier_counts,
+        "upgraded_from_versions": dict(upgraded_from_counter.most_common(8)),
         "sem_115_2_count": sem_115_2,
         "schools_with_announcements": cov_schools,
         "covered_cities": cov_cities,
@@ -157,6 +209,7 @@ def export_cloud_dataset(
         "tracked_sites": tracked_sites,
         "announcements_gz_kb": round(len(anns_bytes) / 1024, 1),
         "schools_gz_kb": round(len(schools_bytes) / 1024, 1),
+        "lineage_log": lineage_log[:10],
     }
 
     (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
