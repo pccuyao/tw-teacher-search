@@ -225,6 +225,26 @@ class ChangeTracker:
         age_hours = (_dt.datetime.now() - last_dt).total_seconds() / 3600.0
         return age_hours < ERROR_COOLDOWN_HOURS
 
+    def was_recently_checked(self, school_code: str, within_minutes: float = 15.0) -> bool:
+        """
+        若該校在指定分鐘數內剛由「全面爬取」或「增量掃描」成功檢查過（304/指紋未變/已更新），
+        則自動略過，避免兩套作業在短時間內重複請求同一校網；連線逾時或錯誤站台則不略過。
+        """
+        if within_minutes <= 0:
+            return False
+        st = self.sites.get(school_code)
+        if not st:
+            return False
+        if st.get("last_status") not in ("304_skipped", "hash_skipped", "changed"):
+            return False
+        if int(st.get("consecutive_errors") or 0) > 0:
+            return False
+        last_dt = _parse_iso(str(st.get("last_checked_at") or ""))
+        if not last_dt:
+            return False
+        age_min = (_dt.datetime.now() - last_dt).total_seconds() / 60.0
+        return 0.0 <= age_min < within_minutes
+
     def record_site_report(
         self,
         school_code: str,

@@ -170,6 +170,7 @@ class CrawlJob:
     finished_at: Optional[float] = None
     schools_total: int = 0
     schools_done: int = 0
+    schools_recent_skipped: int = 0
     pool_count: int = 0
     bodies_total: int = 0
     bodies_done: int = 0
@@ -179,6 +180,57 @@ class CrawlJob:
     error: str = ""
     cancel_requested: bool = False
     task: Optional[asyncio.Task] = None
+
+
+@dataclass
+class CrawlOpGuard:
+    """
+    全域爬取作業互斥鎖：確保「全面爬取」與「增量掃描」絕不同時運作，
+    避免重複抓取相同校網、重複寫入 precrawled_announcements.json 與重複比對。
+    """
+
+    active_kind: Optional[str] = None  # None | "full_crawl" | "incremental_scan"
+    active_id: str = ""
+    active_label: str = ""
+    started_at: float = 0.0
+    last_full_crawl_finished_epoch: float = 0.0
+    last_inc_scan_finished_epoch: float = 0.0
+
+    def try_acquire(self, kind: str, op_id: str, label: str) -> Tuple[bool, str]:
+        if self.active_kind is not None:
+            busy_name = "全面爬取" if self.active_kind == "full_crawl" else "增量掃描"
+            return (
+                False,
+                f"目前正在執行「{busy_name}」（{self.active_label}），已啟用作業互斥鎖定，請等待完成或先停止後再啟動，避免重複爬取與資料衝突。",
+            )
+        self.active_kind = kind
+        self.active_id = op_id
+        self.active_label = label
+        self.started_at = time.monotonic()
+        return True, ""
+
+    def release(self, kind: str, op_id: str = "") -> None:
+        if self.active_kind == kind and (not op_id or self.active_id == op_id):
+            now_ep = time.time()
+            if kind == "full_crawl":
+                self.last_full_crawl_finished_epoch = now_ep
+            elif kind == "incremental_scan":
+                self.last_inc_scan_finished_epoch = now_ep
+            self.active_kind = None
+            self.active_id = ""
+            self.active_label = ""
+            self.started_at = 0.0
+
+    def public_state(self) -> Dict[str, Any]:
+        return {
+            "active_kind": self.active_kind,
+            "active_id": self.active_id,
+            "active_label": self.active_label,
+            "elapsed_sec": round(time.monotonic() - self.started_at, 1) if self.active_kind else 0.0,
+        }
+
+
+CRAWL_GUARD = CrawlOpGuard()
 
 
 @dataclass
@@ -373,6 +425,11 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                 async def _one(sch):
                     if job.cancel_requested:
                         return
+                    # 合併補抓模式下，略過 10 分鐘內剛由增量掃描檢查過的學校，避免重複發請求
+                    if not req.clear_previous and TRACKER.was_recently_checked(sch.code, within_minutes=10.0):
+                        job.schools_recent_skipped += 1
+                        job.schools_done += 1
+                        return
                     async with outer_sem:
                         if job.cancel_requested:
                             return
@@ -399,16 +456,17 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                             if job.schools_done % 10 == 0 or job.schools_done == job.schools_total:
                                 _sync_pool()
                                 pct = round(job.schools_done * 100 / max(1, job.schools_total))
+                                skip_txt = f"｜近期已查略過 {job.schools_recent_skipped} 校" if job.schools_recent_skipped else ""
                                 clog(
                                     "全面爬取",
-                                    f"📊 校網進度 {job.schools_done}/{job.schools_total} ({pct}%)｜目前唯一公告池 {len(RAW_POOL)} 筆｜SSL 降級 {job.ssl_fallbacks} 校",
+                                    f"📊 校網進度 {job.schools_done}/{job.schools_total} ({pct}%)｜目前唯一公告池 {len(RAW_POOL)} 筆｜SSL 降級 {job.ssl_fallbacks} 校{skip_txt}",
                                 )
 
                 await asyncio.gather(*(_one(s) for s in crawl_list))
                 _sync_pool()
                 clog(
                     "全面爬取",
-                    f"✅ 階段 2/3 完成：已掃描 {job.schools_done}/{job.schools_total} 校｜累積唯一公告 {len(RAW_POOL)} 筆（耗時 {time.monotonic() - t_s:.1f}s）",
+                    f"✅ 階段 2/3 完成：已掃描 {job.schools_done}/{job.schools_total} 校（近期已查略過 {job.schools_recent_skipped} 校）｜累積唯一公告 {len(RAW_POOL)} 筆（耗時 {time.monotonic() - t_s:.1f}s）",
                     "ok",
                 )
 
@@ -454,7 +512,7 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                         "ok",
                     )
 
-        # 自動存回本機 JSON 並同步更新增量基準庫，下次可直接增量追蹤
+        # 自動存回本機 JSON 並同步更新增量基準庫，下次可直接增量追蹤（嚴格雙鍵去重 0 重複）
         try:
             PRECRAWLED_PATH.parent.mkdir(parents=True, exist_ok=True)
             PRECRAWLED_PATH.write_text(
@@ -466,6 +524,13 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
             clog("系統", f"💾 已寫入本機永久資料庫：{PRECRAWLED_PATH}（{len(RAW_POOL)} 筆｜新增基準 {len(new_l)}、更新 {len(upd_p)}）", "ok")
         except Exception as save_exc:
             clog("系統", f"⚠️ 存檔至本機永久資料庫失敗：{save_exc}", "warn")
+
+        # 若定時增量排程啟用中，全面爬取剛更新完最新基準庫 → 自動順延下次增量掃描，避免剛爬完立刻重複掃
+        if not job.cancel_requested and TRACKER_RT.scheduler_enabled:
+            interval_min = max(5, int(TRACKER.tracker_config.get("interval_minutes") or 30))
+            TRACKER_RT.next_run_epoch = time.time() + interval_min * 60
+            next_at = time.strftime("%H:%M:%S", time.localtime(TRACKER_RT.next_run_epoch))
+            clog("排程", f"🔄 全面爬取剛更新基準庫，自動將下次定時增量掃描順延至 {next_at}（避免重複爬取）")
 
         # 若已開啟「全面爬取完成自動推送至 GitHub 公開站」，獨立執行推播
         cloud_note = ""
@@ -506,6 +571,7 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
         clog("全面爬取", f"❌ 任務 {job.job_id} 發生異常：{job.error}", "error")
     finally:
         job.finished_at = time.monotonic()
+        CRAWL_GUARD.release("full_crawl", job.job_id)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -558,6 +624,7 @@ async def api_stats() -> Dict[str, Any]:
         "portals_supported": 20,
         "pool_by_city": dict(pool_city.most_common(22)),
         "tracker_summary": TRACKER.summary_stats(),
+        "active_crawl_op": CRAWL_GUARD.public_state(),
         "version": APP_VERSION_TAG,
         "user_data_dir": str(USER_DATA_DIR),
     }
@@ -578,6 +645,10 @@ async def api_crawl_count(
 @app.post("/api/crawl/start")
 async def api_crawl_start(req: CrawlAllRequest) -> Dict[str, Any]:
     job_id = uuid.uuid4().hex[:12]
+    ok_lock, busy_msg = CRAWL_GUARD.try_acquire("full_crawl", job_id, f"全面爬取({req.scope})")
+    if not ok_lock:
+        clog("系統", f"🚫 互斥阻擋啟動全面爬取：{busy_msg}", "warn")
+        raise HTTPException(status_code=409, detail=busy_msg)
     job = CrawlJob(job_id=job_id, req=req)
     JOBS[job_id] = job
     job.task = asyncio.create_task(_execute_full_crawl(job))
@@ -597,12 +668,14 @@ async def api_crawl_status(job_id: str) -> Dict[str, Any]:
         "elapsed_sec": elapsed,
         "schools_total": job.schools_total,
         "schools_done": job.schools_done,
+        "schools_recent_skipped": job.schools_recent_skipped,
         "pool_count": job.pool_count,
         "bodies_total": job.bodies_total,
         "bodies_done": job.bodies_done,
         "bodies_ok": job.bodies_ok,
         "ssl_fallbacks": job.ssl_fallbacks,
         "portals": job.portals,
+        "active_crawl_op": CRAWL_GUARD.public_state(),
         "error": job.error,
     }
 
@@ -1124,6 +1197,7 @@ class TrackerRuntime:
     sites_done: int = 0
     sites_304: int = 0
     sites_hash_skipped: int = 0
+    sites_recent_skipped: int = 0
     sites_error_skipped: int = 0
     sites_changed: int = 0
     last_new_count: int = 0
@@ -1175,20 +1249,26 @@ def _match_watch_filter(ann: Announcement, wf: Dict[str, Any]) -> Tuple[bool, An
     return classify_and_score(copy, q)
 
 
-async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
+async def _execute_incremental_scan(
+    trigger: str = "manual",
+    pre_acquired_run_id: str = "",
+) -> Dict[str, Any]:
     """
-    核心增量掃描引擎：
-    1. 僅檢查指定範圍內之官方平台與校網（自動送 HTTP 304 條件請求＋比對頁面／公告板指紋＋冷卻連續失效站台）。
+    核心增量掃描引擎（與「全面爬取」全域互斥、絕不同時運作）：
+    1. 僅檢查指定範圍內之官方平台與校網（自動略過近期剛查過的校網＋HTTP 304＋頁面／公告板指紋＋6小時失效冷卻）。
     2. 比對基準庫 `known_announcements`，精準切分出「🆕 新公告」與「✏️ 更新公告」。
-    3. 僅對新變動公告爬取詳情頁內文，合併回 RAW_POOL 並寫入變動動態與選用 Webhook 通知。
+    3. 僅對新變動公告爬取詳情頁內文，經嚴格雙鍵去重合併回 RAW_POOL 並寫入變動動態與選用 Webhook 通知。
     """
     global RAW_POOL, LAST_FILTERED, POOL_VERSION
-    if TRACKER_RT.is_scanning:
-        clog("增量掃描", "⏳ 已有增量掃描進行中，略過重複觸發", "warn")
-        return {"status": "already_running"}
-
     cfg = TRACKER.tracker_config
-    run_id = f"inc-{uuid.uuid4().hex[:8]}"
+    run_id = pre_acquired_run_id or f"inc-{uuid.uuid4().hex[:8]}"
+
+    if not pre_acquired_run_id:
+        ok_lock, busy_msg = CRAWL_GUARD.try_acquire("incremental_scan", run_id, f"增量掃描({trigger})")
+        if not ok_lock:
+            clog("增量掃描", f"🚫 互斥略過：{busy_msg}", "warn")
+            return {"status": "busy", "message": busy_msg}
+
     t0 = time.monotonic()
     started_iso = time.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1198,6 +1278,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
     TRACKER_RT.sites_done = 0
     TRACKER_RT.sites_304 = 0
     TRACKER_RT.sites_hash_skipped = 0
+    TRACKER_RT.sites_recent_skipped = 0
     TRACKER_RT.sites_error_skipped = 0
     TRACKER_RT.sites_changed = 0
     TRACKER_RT.phase = "增量掃描啟動：檢查官方平台與已建檔校網指紋..."
@@ -1207,6 +1288,9 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
     scope: str = str(cfg.get("scope") or "hybrid")
     max_schools: int = int(cfg.get("max_schools") or 0)
     crawl_body_new: bool = bool(cfg.get("crawl_body_for_new", True))
+    interval_min_cfg = max(5, int(cfg.get("interval_minutes") or 30))
+    # 近期已由「全面爬取」或前次掃描檢查過的學校直接略過，避免兩套作業重複抓取同一校網
+    recent_skip_min = min(max(10, interval_min_cfg // 2), 30) if trigger == "scheduled" else 10
     fresh_candidates: List[Announcement] = []
     bodies_fetched = 0
 
@@ -1214,7 +1298,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
     lvl_lbl = "全級別" if not target_levels else "/".join(target_levels)
     clog(
         "增量掃描",
-        f"⚡ 任務 {run_id} 開始（觸發：{trigger}｜模式：{scope}｜範圍：{city_lbl}・{lvl_lbl}｜校網上限：{max_schools or '全掃'}）",
+        f"⚡ 任務 {run_id} 開始（觸發：{trigger}｜模式：{scope}｜範圍：{city_lbl}・{lvl_lbl}｜校網上限：{max_schools or '全掃'}｜近期略過門檻：{recent_skip_min}分）",
     )
 
     try:
@@ -1238,7 +1322,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                     "ok",
                 )
 
-            # 2. 學校官網三層增量檢查（HTTP 304 -> 頁面指紋 -> 公告板指紋）
+            # 2. 學校官網四層增量檢查（近期已查略過 -> HTTP 304 -> 頁面指紋 -> 公告板指紋）
             if scope in ("hybrid", "schools") and not TRACKER_RT.cancel_requested:
                 t_s = time.monotonic()
                 base_schools = prioritize_schools(
@@ -1252,11 +1336,16 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                 scan_list = base_schools if max_schools <= 0 else base_schools[:max_schools]
                 TRACKER_RT.sites_total = len(scan_list)
                 TRACKER_RT.phase = f"增量掃描 2/3：比對校網指紋（0 / {len(scan_list)} 校）..."
-                clog("增量掃描", f"🏫 [增量 2/3] 開始三層指紋比對（共 {len(scan_list)} 校：HTTP 304 → 頁面指紋 → 公告板指紋）...")
+                clog("增量掃描", f"🏫 [增量 2/3] 開始四層增量比對（共 {len(scan_list)} 校：近期已查略過 → HTTP 304 → 頁面指紋 → 公告板指紋）...")
                 outer_sem = asyncio.Semaphore(28)
 
                 async def _check_school(sch) -> None:
                     if TRACKER_RT.cancel_requested:
+                        return
+                    # 剛由全面爬取或前次掃描檢查過的學校直接 0 請求略過
+                    if TRACKER.was_recently_checked(sch.code, within_minutes=recent_skip_min):
+                        TRACKER_RT.sites_recent_skipped += 1
+                        TRACKER_RT.sites_done += 1
                         return
                     # 連續失效站台 6 小時自動冷卻，不拖慢定時掃描
                     if TRACKER.should_skip_site(sch.code):
@@ -1293,15 +1382,15 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                             if TRACKER_RT.sites_done % 5 == 0 or TRACKER_RT.sites_done == TRACKER_RT.sites_total:
                                 TRACKER_RT.phase = (
                                     f"增量掃描 2/3：已查 {TRACKER_RT.sites_done}/{TRACKER_RT.sites_total} 校"
-                                    f"（304略過 {TRACKER_RT.sites_304}｜指紋未變 {TRACKER_RT.sites_hash_skipped}｜有變動 {TRACKER_RT.sites_changed}）"
+                                    f"（近期已查 {TRACKER_RT.sites_recent_skipped}｜304 {TRACKER_RT.sites_304}｜指紋未變 {TRACKER_RT.sites_hash_skipped}｜有變動 {TRACKER_RT.sites_changed}）"
                                 )
                             if TRACKER_RT.sites_done % 10 == 0 or TRACKER_RT.sites_done == TRACKER_RT.sites_total:
                                 pct = round(TRACKER_RT.sites_done * 100 / max(1, TRACKER_RT.sites_total))
                                 clog(
                                     "增量掃描",
                                     f"📊 校網比對 {TRACKER_RT.sites_done}/{TRACKER_RT.sites_total} ({pct}%)｜"
-                                    f"304略過 {TRACKER_RT.sites_304}｜指紋未變 {TRACKER_RT.sites_hash_skipped}｜"
-                                    f"冷卻略過 {TRACKER_RT.sites_error_skipped}｜有變動 {TRACKER_RT.sites_changed}",
+                                    f"近期已查 {TRACKER_RT.sites_recent_skipped}｜304 {TRACKER_RT.sites_304}｜"
+                                    f"指紋未變 {TRACKER_RT.sites_hash_skipped}｜冷卻 {TRACKER_RT.sites_error_skipped}｜有變動 {TRACKER_RT.sites_changed}",
                                 )
 
                 await asyncio.gather(*(_check_school(s) for s in scan_list))
@@ -1449,6 +1538,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
             "sites_checked": TRACKER_RT.sites_done,
             "sites_304": TRACKER_RT.sites_304,
             "sites_hash_skipped": TRACKER_RT.sites_hash_skipped,
+            "sites_recent_skipped": TRACKER_RT.sites_recent_skipped,
             "sites_error_skipped": TRACKER_RT.sites_error_skipped,
             "sites_changed": TRACKER_RT.sites_changed,
             "total_scanned": len(cleaned_fresh),
@@ -1465,17 +1555,22 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
         TRACKER_RT.last_new_count = len(new_list)
         TRACKER_RT.last_updated_count = len(updated_pairs)
         TRACKER_RT.last_matched_count = len(alert_events)
-        skipped_total = TRACKER_RT.sites_304 + TRACKER_RT.sites_hash_skipped + TRACKER_RT.sites_error_skipped
+        skipped_total = (
+            TRACKER_RT.sites_recent_skipped
+            + TRACKER_RT.sites_304
+            + TRACKER_RT.sites_hash_skipped
+            + TRACKER_RT.sites_error_skipped
+        )
         TRACKER_RT.phase = (
             f"增量掃描完成（{duration}秒）：新增 {len(new_list)} 則、更新 {len(updated_pairs)} 則"
-            f"（符合追蹤條件 {len(alert_events)} 則｜略過未變動校網 {skipped_total} 校）"
+            f"（符合追蹤條件 {len(alert_events)} 則｜略過未變動／近期已查校網 {skipped_total} 校）"
             + (f"｜{webhook_status}" if webhook_status else "")
             + (f"｜{cloud_push_status}" if cloud_push_status else "")
         )
         clog(
             "增量掃描",
             f"🏁 任務 {run_id} 完成（耗時 {duration}s）｜新增 {len(new_list)}、更新 {len(updated_pairs)}、命中追蹤 {len(alert_events)}｜"
-            f"略過未變動校網 {skipped_total} 校"
+            f"略過 {skipped_total} 校（近期已查 {TRACKER_RT.sites_recent_skipped}）"
             + (f"｜{webhook_status}" if webhook_status else "")
             + (f"｜{cloud_push_status}" if cloud_push_status else ""),
             "ok",
@@ -1487,28 +1582,41 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
         return {"error": str(exc)}
     finally:
         TRACKER_RT.is_scanning = False
+        CRAWL_GUARD.release("incremental_scan", run_id)
 
 
 async def _scheduler_loop(run_immediately: bool = True) -> None:
     first = True
     try:
         while TRACKER_RT.scheduler_enabled:
+            interval_min = max(5, int(TRACKER.tracker_config.get("interval_minutes") or 30))
+            interval_sec = max(60, interval_min * 60)
             if not first or run_immediately:
                 TRACKER_RT.next_run_epoch = None
-                await _execute_incremental_scan(trigger="scheduled")
+                if CRAWL_GUARD.active_kind == "full_crawl":
+                    TRACKER_RT.phase = "🔒 全面爬取進行中，本輪定時增量掃描已自動順延（絕不重疊執行）"
+                    clog("排程", "⏸️ 目前正執行全面爬取，本輪定時增量掃描自動順延（絕不同時運作）", "warn")
+                elif (
+                    CRAWL_GUARD.last_full_crawl_finished_epoch > 0
+                    and (time.time() - CRAWL_GUARD.last_full_crawl_finished_epoch) < min(interval_sec, 900)
+                ):
+                    mins_ago = round((time.time() - CRAWL_GUARD.last_full_crawl_finished_epoch) / 60.0, 1)
+                    TRACKER_RT.phase = f"⏭️ 全面爬取剛於 {mins_ago} 分前完成（基準已最新），略過本輪重複增量掃描"
+                    clog("排程", f"⏭️ 全面爬取剛於 {mins_ago} 分前完成，基準庫已是最新，略過重複增量掃描")
+                else:
+                    await _execute_incremental_scan(trigger="scheduled")
             first = False
             if not TRACKER_RT.scheduler_enabled:
                 break
-            interval_min = max(1, int(TRACKER.tracker_config.get("interval_minutes") or 30))
+            interval_min = max(5, int(TRACKER.tracker_config.get("interval_minutes") or 30))
             interval_sec = max(60, interval_min * 60)
-            TRACKER_RT.next_run_epoch = time.time() + interval_sec
+            if not TRACKER_RT.next_run_epoch or TRACKER_RT.next_run_epoch <= time.time():
+                TRACKER_RT.next_run_epoch = time.time() + interval_sec
             next_at = time.strftime("%H:%M:%S", time.localtime(TRACKER_RT.next_run_epoch))
             clog("排程", f"⏳ 下次自動增量掃描時間：{next_at}（{interval_min} 分鐘後）")
-            # 每秒檢查一次取消旗標，讓停止指令即時生效
-            remaining = interval_sec
-            while remaining > 0 and TRACKER_RT.scheduler_enabled:
-                await asyncio.sleep(min(1.0, remaining))
-                remaining -= 1
+            # 動態讀取 next_run_epoch，讓全面爬取完成後的自動順延能即時生效
+            while TRACKER_RT.scheduler_enabled and TRACKER_RT.next_run_epoch and time.time() < TRACKER_RT.next_run_epoch:
+                await asyncio.sleep(min(1.0, max(0.2, TRACKER_RT.next_run_epoch - time.time())))
     except asyncio.CancelledError:
         pass
     finally:
@@ -1531,6 +1639,7 @@ async def api_tracker_status() -> Dict[str, Any]:
         "sites_done": TRACKER_RT.sites_done,
         "sites_304": TRACKER_RT.sites_304,
         "sites_hash_skipped": TRACKER_RT.sites_hash_skipped,
+        "sites_recent_skipped": TRACKER_RT.sites_recent_skipped,
         "sites_error_skipped": TRACKER_RT.sites_error_skipped,
         "sites_changed": TRACKER_RT.sites_changed,
         "next_run_in_sec": next_in_sec,
@@ -1538,6 +1647,7 @@ async def api_tracker_status() -> Dict[str, Any]:
         "config": TRACKER.tracker_config,
         "stats": TRACKER.summary_stats(),
         "pool_total": len(RAW_POOL),
+        "active_crawl_op": CRAWL_GUARD.public_state(),
     }
 
 
@@ -1570,10 +1680,15 @@ async def api_tracker_history(
 @app.post("/api/tracker/run_once")
 async def api_tracker_run_once(req: TrackerConfigRequest) -> Dict[str, Any]:
     _apply_tracker_config(req)
-    if TRACKER_RT.is_scanning:
-        return {"status": "already_running", "phase": TRACKER_RT.phase}
-    TRACKER_RT.scan_task = asyncio.create_task(_execute_incremental_scan(trigger="manual"))
-    return {"status": "started"}
+    run_id = f"inc-{uuid.uuid4().hex[:8]}"
+    ok_lock, busy_msg = CRAWL_GUARD.try_acquire("incremental_scan", run_id, "增量掃描(manual)")
+    if not ok_lock:
+        clog("系統", f"🚫 互斥阻擋啟動增量掃描：{busy_msg}", "warn")
+        raise HTTPException(status_code=409, detail=busy_msg)
+    TRACKER_RT.scan_task = asyncio.create_task(
+        _execute_incremental_scan(trigger="manual", pre_acquired_run_id=run_id)
+    )
+    return {"status": "started", "run_id": run_id}
 
 
 @app.post("/api/tracker/start")
@@ -1589,15 +1704,26 @@ async def api_tracker_start(req: TrackerConfigRequest) -> Dict[str, Any]:
         except Exception:
             pass
     TRACKER_RT.scheduler_enabled = True
-    if not req.run_immediately:
+    effective_run_now = bool(req.run_immediately)
+    deferred_by_full = False
+    if effective_run_now and CRAWL_GUARD.active_kind == "full_crawl":
+        effective_run_now = False
+        deferred_by_full = True
+        TRACKER_RT.phase = "🔒 目前正執行全面爬取，已先啟用定時排程並順延首次增量掃描（絕不重疊）"
+        clog("排程", "⏸️ 啟動定時追蹤時偵測到全面爬取進行中，已自動順延首次增量掃描（絕不同時運作）", "warn")
+    if not effective_run_now:
         TRACKER_RT.next_run_epoch = time.time() + max(60, int(TRACKER.tracker_config["interval_minutes"]) * 60)
     clog(
         "排程",
-        f"▶️ 已啟動定時自動追蹤（每 {TRACKER.tracker_config['interval_minutes']} 分鐘｜立即執行：{'是' if req.run_immediately else '否'}）",
+        f"▶️ 已啟動定時自動追蹤（每 {TRACKER.tracker_config['interval_minutes']} 分鐘｜立即執行：{'是' if effective_run_now else '否'}）",
         "ok",
     )
-    TRACKER_RT.scheduler_task = asyncio.create_task(_scheduler_loop(run_immediately=req.run_immediately))
-    return {"status": "scheduled", "interval_minutes": TRACKER.tracker_config["interval_minutes"]}
+    TRACKER_RT.scheduler_task = asyncio.create_task(_scheduler_loop(run_immediately=effective_run_now))
+    return {
+        "status": "scheduled",
+        "interval_minutes": TRACKER.tracker_config["interval_minutes"],
+        "deferred_by_full_crawl": deferred_by_full,
+    }
 
 
 @app.post("/api/tracker/stop")

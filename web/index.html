@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.11</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.12</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -105,7 +105,7 @@
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.11） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.12） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 26px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -137,7 +137,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.11</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.12</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描與定時追蹤（本機 Webhook 與 GitHub 推播獨立定時）</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -1070,8 +1070,45 @@ async function initStats() {
   });
 
   refreshCrawlScopeCount();
+  if (data.active_crawl_op) syncCrawlMutexUI(data.active_crawl_op);
   loadPool(0, false);
   pollTrackerStatus();
+}
+
+// ---------- 全域互斥鎖 UI 同步（全面爬取 ↔ 增量掃描絕不重疊） ----------
+function syncCrawlMutexUI(op) {
+  const kind = op && op.active_kind ? op.active_kind : null;
+  const fullBtn = document.getElementById('startCrawlBtn');
+  const tkBtn = document.getElementById('tkRunOnceBtn');
+  const crawlHint = document.getElementById('crawlHint');
+  if (fullBtn) {
+    if (kind === 'incremental_scan') {
+      fullBtn.disabled = true;
+      fullBtn.title = '增量掃描進行中，已啟用互斥保護';
+      if (crawlHint && !currentJobId) {
+        crawlHint.textContent = '🔒 增量掃描進行中，全面爬取已自動互斥鎖定（不會同時運作）';
+      }
+    } else if (kind === 'full_crawl') {
+      fullBtn.disabled = true;
+    } else {
+      fullBtn.disabled = false;
+      fullBtn.title = '';
+      if (crawlHint && crawlHint.textContent.startsWith('🔒 ')) {
+        crawlHint.textContent = '';
+      }
+    }
+  }
+  if (tkBtn) {
+    if (kind === 'full_crawl') {
+      tkBtn.disabled = true;
+      tkBtn.title = '全面爬取進行中，已啟用互斥保護';
+    } else if (kind === 'incremental_scan') {
+      tkBtn.disabled = true;
+    } else {
+      tkBtn.disabled = false;
+      tkBtn.title = '';
+    }
+  }
 }
 
 // ---------- TAB 1: 全面爬取 & 未篩選整組名單 ----------
@@ -1079,8 +1116,6 @@ async function startFullCrawl() {
   const startBtn = document.getElementById('startCrawlBtn');
   const stopBtn = document.getElementById('stopCrawlBtn');
   startBtn.disabled = true;
-  stopBtn.classList.remove('hidden');
-  document.getElementById('progressBox').classList.remove('hidden');
   lastPollPoolCount = -1;
 
   const selCities = getChipValues('crawlCityChips');
@@ -1100,7 +1135,15 @@ async function startFullCrawl() {
     body: JSON.stringify(payload),
   });
   const data = await res.json();
+  if (!res.ok) {
+    document.getElementById('crawlHint').textContent = '🔒 ' + (data.detail || '目前已有其他爬取作業進行中');
+    pollTrackerStatus();
+    return;
+  }
+  stopBtn.classList.remove('hidden');
+  document.getElementById('progressBox').classList.remove('hidden');
   currentJobId = data.job_id;
+  syncCrawlMutexUI({ active_kind: 'full_crawl' });
   pollCrawl();
 }
 
@@ -1113,6 +1156,7 @@ async function stopFullCrawl() {
 async function pollCrawl() {
   if (!currentJobId) return;
   const d = await (await fetch(`/api/crawl/status/${currentJobId}`)).json();
+  if (d.active_crawl_op) syncCrawlMutexUI(d.active_crawl_op);
   document.getElementById('phaseText').textContent = d.phase;
   document.getElementById('elapsedText').textContent = `${d.elapsed_sec}s`;
   let pct = 10;
@@ -1120,8 +1164,9 @@ async function pollCrawl() {
   else if (d.bodies_total > 0) pct = 65 + Math.round((d.bodies_done / d.bodies_total) * 35);
   else if (d.schools_total > 0) pct = 15 + Math.round((d.schools_done / d.schools_total) * 50);
   document.getElementById('progressFill').style.width = `${Math.min(100, pct)}%`;
+  const skipNote = d.schools_recent_skipped ? `（近期已查略過 ${d.schools_recent_skipped} 校）` : '';
   document.getElementById('metricText').textContent =
-    `已爬校網：${d.schools_done}/${d.schools_total} 校 ｜ 整組公告池：${d.pool_count} 筆 ｜ 已爬內文：${d.bodies_done}/${d.bodies_total} 篇（成功 ${d.bodies_ok} 篇）`;
+    `已爬校網：${d.schools_done}/${d.schools_total} 校${skipNote} ｜ 整組公告池：${d.pool_count} 筆 ｜ 已爬內文：${d.bodies_done}/${d.bodies_total} 篇（成功 ${d.bodies_ok} 篇）`;
 
   if (d.portals && d.portals.length) {
     document.getElementById('portalCard').classList.remove('hidden');
@@ -1140,11 +1185,13 @@ async function pollCrawl() {
   if (d.status === 'running') {
     setTimeout(pollCrawl, 1500);
   } else {
-    document.getElementById('startCrawlBtn').disabled = false;
+    currentJobId = null;
+    syncCrawlMutexUI(d.active_crawl_op || { active_kind: null });
     document.getElementById('stopCrawlBtn').classList.add('hidden');
     document.getElementById('stopCrawlBtn').disabled = false;
     document.getElementById('crawlHint').textContent = d.phase;
     initStats();
+    pollTrackerStatus();
   }
 }
 
@@ -1683,20 +1730,33 @@ function hydrateTrackerConfig(cfg) {
 
 async function trackerRunOnce() {
   document.getElementById('tkRunOnceBtn').disabled = true;
-  await fetch('/api/tracker/run_once', {
+  const res = await fetch('/api/tracker/run_once', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(collectTrackerPayload(true)),
   });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    document.getElementById('tkPhaseText').textContent = '🔒 ' + (data.detail || '目前全面爬取進行中，增量掃描已互斥鎖定');
+    pollTrackerStatus();
+    return;
+  }
+  syncCrawlMutexUI({ active_kind: 'incremental_scan' });
   pollTrackerStatus();
 }
 
 async function trackerStart() {
-  await fetch('/api/tracker/start', {
+  const res = await fetch('/api/tracker/start', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(collectTrackerPayload(true)),
   });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (data.deferred_by_full_crawl) {
+    document.getElementById('tkPhaseText').textContent = '✅ 定時追蹤已啟用（因全面爬取進行中，首次增量掃描已自動順延，絕不重疊）';
+  }
   pollTrackerStatus();
 }
 
@@ -1739,6 +1799,8 @@ async function pollTrackerStatus() {
     const st = d.stats || {};
     const unread = st.unread_count || 0;
     const unreadMatched = st.unread_matched_count || 0;
+    const op = d.active_crawl_op || {};
+    const fullCrawlBusy = op.active_kind === 'full_crawl';
 
     // 頂部狀態與未讀紅點
     const topB = document.getElementById('trackerTopBadge');
@@ -1747,6 +1809,10 @@ async function pollTrackerStatus() {
       topB.textContent = '🔄 增量掃描中...';
       topB.style.borderColor = 'var(--primary)';
       topB.style.color = 'var(--primary)';
+    } else if (fullCrawlBusy) {
+      topB.textContent = `🔒 全面爬取中（增量鎖定）${unread ? '｜🆕 ' + unread : ''}`;
+      topB.style.borderColor = 'var(--warn)';
+      topB.style.color = 'var(--warn)';
     } else if (d.scheduler_enabled) {
       topB.textContent = `🟢 定時追蹤中${d.next_run_at ? '（下次 ' + d.next_run_at + '）' : ''}${unread ? '｜🆕 ' + unread : ''}`;
       topB.style.borderColor = 'var(--ok)';
@@ -1772,25 +1838,33 @@ async function pollTrackerStatus() {
     document.getElementById('tkUnreadNum').textContent = `${unread} 筆（符合提醒 ${unreadMatched}）`;
     if (d.scheduler_enabled) {
       const mins = d.next_run_in_sec != null ? Math.ceil(d.next_run_in_sec / 60) : 0;
-      document.getElementById('tkNextRun').textContent = d.is_scanning ? '掃描執行中' : `運作中（約 ${mins} 分後）`;
+      document.getElementById('tkNextRun').textContent = d.is_scanning ? '掃描執行中' : (fullCrawlBusy ? '待全面爬取後自動順延' : `運作中（約 ${mins} 分後）`);
     } else {
       document.getElementById('tkNextRun').textContent = '未啟動排程';
     }
 
     // 進度列與按鈕狀態
-    document.getElementById('tkStatePill').textContent = d.is_scanning ? '🔄 掃描中' : (d.scheduler_enabled ? '🟢 定時追蹤運作中' : '待命中');
-    document.getElementById('tkPhaseText').textContent = d.phase || '';
+    document.getElementById('tkStatePill').textContent = d.is_scanning
+      ? '🔄 掃描中'
+      : (fullCrawlBusy ? '🔒 全面爬取進行中（互斥鎖定）' : (d.scheduler_enabled ? '🟢 定時追蹤運作中' : '待命中'));
+    if (d.phase) {
+      document.getElementById('tkPhaseText').textContent = d.phase;
+    } else if (fullCrawlBusy) {
+      document.getElementById('tkPhaseText').textContent = '全面爬取執行中，增量掃描已互斥鎖定（結束後自動解鎖並順延排程）';
+    } else {
+      document.getElementById('tkPhaseText').textContent = '';
+    }
     document.getElementById('tkSiteCounters').textContent = d.sites_total
-      ? `已查 ${d.sites_done}/${d.sites_total} 校｜304:${d.sites_304} 指紋未變:${d.sites_hash_skipped} 冷卻:${d.sites_error_skipped} 變動:${d.sites_changed}`
+      ? `已查 ${d.sites_done}/${d.sites_total} 校｜近期已查:${d.sites_recent_skipped || 0} 304:${d.sites_304} 指紋未變:${d.sites_hash_skipped} 冷卻:${d.sites_error_skipped} 變動:${d.sites_changed}`
       : '';
     const pFill = d.is_scanning
       ? (d.sites_total ? Math.min(95, Math.round(d.sites_done * 100 / d.sites_total)) : 35)
       : (lr ? 100 : 0);
     document.getElementById('tkProgressFill').style.width = pFill + '%';
 
-    document.getElementById('tkRunOnceBtn').disabled = d.is_scanning;
     document.getElementById('tkStartBtn').classList.toggle('hidden', d.scheduler_enabled);
     document.getElementById('tkStopBtn').classList.toggle('hidden', !d.scheduler_enabled);
+    syncCrawlMutexUI(op);
 
     // 若剛結束一次掃描，自動重整歷史清單與主公告池統計；並觸發桌面通知
     if (tkWasScanning && !d.is_scanning) {
@@ -1806,9 +1880,11 @@ async function pollTrackerStatus() {
     }
     tkWasScanning = d.is_scanning;
 
-    // 掃描中每 1.2 秒輪詢；排程運作中每 10 秒輪詢倒數
+    // 掃描中每 1.2 秒輪詢；全面爬取鎖定中每 2.5 秒輪詢；排程運作中每 10 秒輪詢倒數
     if (d.is_scanning) {
       tkPollTimer = setTimeout(pollTrackerStatus, 1200);
+    } else if (fullCrawlBusy) {
+      tkPollTimer = setTimeout(pollTrackerStatus, 2500);
     } else if (d.scheduler_enabled) {
       tkPollTimer = setTimeout(pollTrackerStatus, 10000);
     }
