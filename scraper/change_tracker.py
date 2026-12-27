@@ -509,13 +509,12 @@ def format_webhook_message(
 ) -> str:
     """
     格式化 Webhook 通知文字（相容 Discord 2000 字上限 / Slack / 自訂 Webhook）：
-    - 標題列若有設定通知科別，直接標註「通知科別：...」。
+    - 不加冗餘開頭廢話，直接列出每則變動公告。
     - 每則公告最前面於校名後直接加上命中的設定通知科別：
       `• [🆕 新增] 臺北市 市立北政國中｜歷史｜市立北政國中 兼任教師甄選 - 社會領域(歷史)...`
     """
     cfg_subjs = [str(s).strip() for s in (watch_subjects or []) if str(s).strip()]
-    subj_hdr = f"（通知科別：{'、'.join(cfg_subjs)}）" if cfg_subjs else ""
-    lines = [f"🔔 全台灣教師甄選增量追蹤{subj_hdr}：偵測到 {len(events)} 則新變動公告"]
+    lines: List[str] = []
 
     shown = 0
     for ev in events[:10]:

@@ -311,12 +311,22 @@ def upgrade_and_reconcile_announcements(
     ref_date: Optional[_dt.date] = None,
 ) -> Tuple[List[Announcement], Dict[str, Any]]:
     """
-    對整批公告執行「跨版本無損升級 ＋ 雙階段嚴格去重 ＋ 動態分層統計」。
+    對整批公告執行「非教甄雜訊清除 ＋ 跨版本無損升級 ＋ 雙階段嚴格去重 ＋ 動態分層統計」。
     適用於：啟動本機遷移、手動校驗按鈕、以及推播 GitHub 前的線上／線下融合。
     """
+    from .classifier import HARD_EXCLUDE_RE, is_teacher_recruitment_text
+
     now_iso = _now_iso()
     upgraded_count = 0
+    dropped_non_teacher = 0
+    valid_anns: List[Announcement] = []
     for a in anns:
+        t_clean = clean_announcement_title(a.title or "")
+        check_txt = t_clean if len(t_clean) >= 6 else f"{t_clean} {a.snippet or ''}"
+        strict = a.source_type != "portal"
+        if HARD_EXCLUDE_RE.search(t_clean) or not is_teacher_recruitment_text(check_txt, strict_action=strict):
+            dropped_non_teacher += 1
+            continue
         if _reclassify_single(
             a,
             now_iso=now_iso,
@@ -325,8 +335,9 @@ def upgrade_and_reconcile_announcements(
             ref_date=ref_date,
         ):
             upgraded_count += 1
+        valid_anns.append(a)
 
-    reconciled, dedup_stats = two_stage_reconcile_dedup(anns)
+    reconciled, dedup_stats = two_stage_reconcile_dedup(valid_anns)
 
     # 合併後再次確定動態分層（確保跨來源補齊日期或學期後分層精準）
     tier_counts = {"active": 0, "recent": 0, "archive": 0}
@@ -368,6 +379,7 @@ def upgrade_and_reconcile_announcements(
         "total": len(reconciled),
         "upgraded_count": upgraded_count,
         "dedup_removed": int(dedup_stats.get("total_duplicates_removed") or 0),
+        "dropped_non_teacher": dropped_non_teacher,
         "dropped_invalid": int(dedup_stats.get("dropped_invalid") or 0),
         "tier_counts": tier_counts,
         "origin_versions": dict(origin_counter.most_common(10)),
