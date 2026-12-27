@@ -454,25 +454,61 @@ class ChangeTracker:
         }
 
 
-async def send_webhook_notification(webhook_url: str, events: List[Dict[str, Any]]) -> Tuple[bool, str]:
+def format_webhook_message(
+    events: List[Dict[str, Any]],
+    watch_subjects: Optional[List[str]] = None,
+) -> str:
+    """
+    格式化 Webhook 通知文字（相容 Discord 2000 字上限 / Slack / 自訂 Webhook）：
+    - 標題列若有設定通知科別，直接標註「通知科別：...」。
+    - 每則公告最前面於校名後直接加上命中的設定通知科別：
+      `• [🆕 新增] 臺北市 市立北政國中｜歷史｜市立北政國中 兼任教師甄選 - 社會領域(歷史)...`
+    """
+    cfg_subjs = [str(s).strip() for s in (watch_subjects or []) if str(s).strip()]
+    subj_hdr = f"（通知科別：{'、'.join(cfg_subjs)}）" if cfg_subjs else ""
+    lines = [f"🔔 全台灣教師甄選增量追蹤{subj_hdr}：偵測到 {len(events)} 則新變動公告"]
+
+    shown = 0
+    for ev in events[:10]:
+        badge = "🆕 新增" if ev.get("change_type") == "new" else "✏️ 更新"
+        loc = f"{ev.get('city', '')} {ev.get('school_name', '')}".strip()
+        hit_subjs = [str(s).strip() for s in (ev.get("subjects_matched") or []) if str(s).strip()]
+        display_subjs = hit_subjs or cfg_subjs
+        subj_seg = f"｜{'、'.join(display_subjs)}" if display_subjs else ""
+        title_str = str(ev.get("title", "") or "").strip()[:90]
+        url_str = str(ev.get("url", "") or "").strip()
+        entry = f"• [{badge}] {loc}{subj_seg}｜{title_str}" + (f"\n  {url_str}" if url_str else "")
+        # 避免超過 Discord 單則訊息 2,000 字元上限造成 HTTP 400
+        if shown > 0 and (sum(len(x) + 1 for x in lines) + len(entry) + 48) > 1950:
+            break
+        lines.append(entry)
+        shown += 1
+
+    remaining = len(events) - shown
+    if remaining > 0:
+        lines.append(f"...另有 {remaining} 則，請開啟搜尋器檢視完整清單。")
+    return "\n".join(lines)
+
+
+async def send_webhook_notification(
+    webhook_url: str,
+    events: List[Dict[str, Any]],
+    watch_subjects: Optional[List[str]] = None,
+) -> Tuple[bool, str]:
     """當定時追蹤偵測到符合條件之新變動公告時，自動發送 Webhook 通知（相容 Discord / Slack / 自訂 JSON）。"""
     url = (webhook_url or "").strip()
     if not url or not url.lower().startswith(("http://", "https://")) or not events:
         return False, ""
     masked = mask_url_secret(url)
-    clog("Webhook", f"🔔 開始獨立發送通知（{len(events)} 則符合追蹤變動）→ {masked}")
+    cfg_subjs = [str(s).strip() for s in (watch_subjects or []) if str(s).strip()]
+    subj_log = f"｜科別：{'、'.join(cfg_subjs)}" if cfg_subjs else ""
+    clog("Webhook", f"🔔 開始獨立發送通知（{len(events)} 則符合追蹤變動{subj_log}）→ {masked}")
     t0 = time.monotonic()
-    lines = [f"🔔 全台灣教師甄選增量追蹤：偵測到 {len(events)} 則新變動公告"]
-    for ev in events[:10]:
-        badge = "🆕 新增" if ev.get("change_type") == "new" else "✏️ 更新"
-        loc = f"{ev.get('city', '')} {ev.get('school_name', '')}".strip()
-        lines.append(f"• [{badge}] {loc}｜{ev.get('title', '')[:70]}\n  {ev.get('url', '')}")
-    if len(events) > 10:
-        lines.append(f"...另有 {len(events) - 10} 則，請開啟搜尋器檢視完整清單。")
-    text_msg = "\n".join(lines)
+    text_msg = format_webhook_message(events, watch_subjects=cfg_subjs)
     payload = {
         "content": text_msg,   # Discord 相容
         "text": text_msg,      # Slack / 通用 Webhook 相容
+        "watch_subjects": cfg_subjs,
         "count": len(events),
         "events": events[:15],
     }

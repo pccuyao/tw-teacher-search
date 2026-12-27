@@ -1353,14 +1353,16 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                 for i, (a, pt) in enumerate(updated_pairs):
                     _, sc_a = classify_and_score(a, q_none)
                     updated_pairs[i] = (sc_a, pt)
+                delta_items = list(new_list) + [a for a, _prev in updated_pairs]
 
         # 5. 比對使用者追蹤條件（watch_filter）
         wf = cfg.get("watch_filter") or {}
+        watch_subjects = [str(s).strip() for s in (wf.get("subjects") or []) if str(s).strip()]
         matched_keys: set[str] = set()
         for a in delta_items:
             ok_m, scored_m = _match_watch_filter(a, wf)
             if ok_m:
-                a.subjects_matched = scored_m.subjects_matched
+                a.subjects_matched = list(scored_m.subjects_matched or [])
                 if scored_m.matched_excerpt:
                     a.matched_excerpt = scored_m.matched_excerpt
                 matched_keys.add(announcement_key(a))
@@ -1395,7 +1397,11 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
         if cfg.get("webhook_url"):
             if alert_events:
                 try:
-                    ok_wh, wh_msg = await send_webhook_notification(str(cfg["webhook_url"]), alert_events)
+                    ok_wh, wh_msg = await send_webhook_notification(
+                        str(cfg["webhook_url"]),
+                        alert_events,
+                        watch_subjects=watch_subjects,
+                    )
                     webhook_status = f"Webhook {'成功' if ok_wh else '失敗'}({wh_msg})"
                 except Exception as wh_exc:
                     webhook_status = f"Webhook 失敗({type(wh_exc).__name__})"
