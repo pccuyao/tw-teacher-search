@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -23,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from .classifier import _is_shared_list_url, canonical_title_key, clean_announcement_title
+from .console_logger import clog, mask_url_secret
 from .dedup import canonical_content_key, canonical_url_key
 from .models import Announcement, CrawlStatus, SiteCrawlReport
 
@@ -457,6 +459,9 @@ async def send_webhook_notification(webhook_url: str, events: List[Dict[str, Any
     url = (webhook_url or "").strip()
     if not url or not url.lower().startswith(("http://", "https://")) or not events:
         return False, ""
+    masked = mask_url_secret(url)
+    clog("Webhook", f"🔔 開始獨立發送通知（{len(events)} 則符合追蹤變動）→ {masked}")
+    t0 = time.monotonic()
     lines = [f"🔔 全台灣教師甄選增量追蹤：偵測到 {len(events)} 則新變動公告"]
     for ev in events[:10]:
         badge = "🆕 新增" if ev.get("change_type") == "new" else "✏️ 更新"
@@ -474,6 +479,15 @@ async def send_webhook_notification(webhook_url: str, events: List[Dict[str, Any
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             r = await client.post(url, json=payload)
-            return (200 <= r.status_code < 300), f"HTTP {r.status_code}"
+            ok = 200 <= r.status_code < 300
+            elapsed = time.monotonic() - t0
+            if ok:
+                clog("Webhook", f"✅ 推播成功（HTTP {r.status_code}・耗時 {elapsed:.2f}s）", "ok")
+            else:
+                clog("Webhook", f"❌ 推播失敗（HTTP {r.status_code}・耗時 {elapsed:.2f}s）", "error")
+            return ok, f"HTTP {r.status_code}"
     except Exception as exc:
-        return False, str(exc)[:100]
+        elapsed = time.monotonic() - t0
+        err_s = str(exc)[:100]
+        clog("Webhook", f"❌ 推播例外（{type(exc).__name__}: {err_s}・耗時 {elapsed:.2f}s）", "error")
+        return False, err_s

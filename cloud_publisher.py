@@ -31,6 +31,7 @@ import httpx
 from cloud_export import export_cloud_dataset
 from scraper.app_paths import get_cloud_sync_path, get_user_data_dir
 from scraper.classifier import compute_confidence
+from scraper.console_logger import clog
 from scraper.dedup import strict_deduplicate_announcements
 from scraper.models import Announcement
 
@@ -53,6 +54,18 @@ DEFAULT_CLOUD_CONFIG: Dict[str, Any] = {
     "last_push_msg": "",
     "last_push_count": 0,
     "last_dedup_removed": 0,
+}
+
+_USER_CONFIG_KEYS = {
+    "repo",
+    "branch",
+    "prefix",
+    "token",
+    "clear_token",
+    "auto_publish_on_watch",
+    "auto_publish_on_full_crawl",
+    "push_even_if_unchanged",
+    "merge_with_remote",
 }
 
 
@@ -101,6 +114,16 @@ def save_cloud_config(updates: Dict[str, Any], config_path: Optional[Path] = Non
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     _chmod_owner_only(path)
+    if any(k in _USER_CONFIG_KEYS for k in updates.keys()):
+        tok_state = "已儲存金鑰" if str(cfg.get("token") or "").strip() else "未設定金鑰"
+        clog(
+            "GitHub",
+            f"💾 已更新本機永久推播設定（repo={cfg['repo']}@{cfg['branch']}｜{tok_state}｜"
+            f"增量自動推={'開' if cfg.get('auto_publish_on_watch') else '關'}｜"
+            f"全爬自動推={'開' if cfg.get('auto_publish_on_full_crawl') else '關'}｜"
+            f"雙向去重={'開' if cfg.get('merge_with_remote', True) else '關'}）",
+            "ok",
+        )
     return cfg
 
 
@@ -241,10 +264,13 @@ async def publish_announcements_to_github(
     merge_remote = bool(cfg.get("merge_with_remote", True))
 
     if not repo or "/" not in repo:
+        clog("GitHub", "⚠️ 略過推送：未設定 GitHub 倉庫（格式：帳號/倉庫名稱）", "warn")
         return False, "未設定 GitHub 倉庫（格式：帳號/倉庫名稱）", {}
     if not token:
+        clog("GitHub", "⚠️ 略過推送：未設定 GitHub Token", "warn")
         return False, "未設定 GitHub Token", {}
 
+    t0 = time.monotonic()
     try:
         valid_fields = set(Announcement.__dataclass_fields__.keys())
         local_objs = [
@@ -252,6 +278,11 @@ async def publish_announcements_to_github(
             for d in anns_dicts
             if isinstance(d, dict)
         ]
+        clog(
+            "GitHub",
+            f"☁️ 開始推送至 {repo} ({branch})｜觸發來源：{updated_by}｜本機輸入 {len(local_objs)} 筆"
+            + ("（強制推送）" if force_push else ""),
+        )
 
         headers = {
             "Accept": "application/vnd.github+json",
@@ -266,12 +297,15 @@ async def publish_announcements_to_github(
             remote_hash, remote_objs = await _fetch_remote_state(
                 client, base_api, branch, prefix, headers, need_rows=False
             )
+            clog("GitHub", f"🔍 檢查線上版本：remote_hash={remote_hash or '首次部署'}｜本機上次={prev_pushed_hash or '無'}")
             merged_remote_cnt = 0
             if merge_remote and remote_hash and remote_hash != prev_pushed_hash:
+                clog("GitHub", "🔄 偵測到線上版本與本機紀錄不同，下載線上資料庫進行雙向嚴格去重...")
                 remote_hash, remote_objs = await _fetch_remote_state(
                     client, base_api, branch, prefix, headers, need_rows=True
                 )
                 merged_remote_cnt = len(remote_objs)
+                clog("GitHub", f"📥 已讀取線上資料庫 {merged_remote_cnt} 筆，與本機 {len(local_objs)} 筆進行嚴謹校驗合併")
 
             # 2. 本機（＋線上獨有）執行嚴謹雙鍵去重與品質合併（本機較豐富欄位優先保留）
             combined_objs, dedup_stats = strict_deduplicate_announcements(local_objs + remote_objs)
@@ -280,6 +314,7 @@ async def publish_announcements_to_github(
             combined_objs.sort(key=lambda x: (x.is_result_notice, x.is_kindergarten, x.city, x.school_name, x.title))
 
             dups_removed = int(dedup_stats.get("total_duplicates_removed") or 0)
+            clog("GitHub", f"🛡️ 嚴格雙鍵去重完成：{len(combined_objs)} 筆唯一公告（消重 {dups_removed} 筆｜驗證 0 重複）")
             note = update_note.strip() or (
                 f"本機嚴格驗證推播（共 {len(combined_objs)} 筆・去重 {dups_removed} 筆）"
             )
@@ -289,6 +324,10 @@ async def publish_announcements_to_github(
                 update_note=note,
                 updated_by=updated_by,
                 anns_override=[a.to_dict() for a in combined_objs],
+            )
+            clog(
+                "GitHub",
+                f"📦 壓縮匯出完成：announcements.json.gz ({meta.get('announcements_gz_kb', '?')} KB)｜hash={meta['data_hash']}",
             )
 
             # 3. 雜湊冪等檢查：若壓縮後資料庫與線上完全一致且非強制重推，直接略過冗餘 Commit
@@ -306,6 +345,7 @@ async def publish_announcements_to_github(
                     },
                     cpath,
                 )
+                clog("GitHub", f"⏭️ 線上與本機雜湊一致（{remote_hash}），驗證 0 重複，略過冗餘 Commit（耗時 {time.monotonic() - t0:.1f}s）", "ok")
                 return True, same_msg, {
                     "skipped_identical": True,
                     "commit_sha": cfg.get("last_push_sha", ""),
@@ -316,9 +356,11 @@ async def publish_announcements_to_github(
             anns_b64 = base64.b64encode((eff_out / "announcements.json.gz").read_bytes()).decode("ascii")
             meta_txt = (eff_out / "meta.json").read_text(encoding="utf-8")
 
+            clog("GitHub", f"⬆️ 正在上傳 Blob ({prefix}/announcements.json.gz + meta.json) 並建立原子 Commit...")
             r_ref = await client.get(f"{base_api}/git/ref/heads/{branch}", headers=headers)
             if r_ref.status_code != 200:
                 msg = f"讀取分支失敗 ({r_ref.status_code})"
+                clog("GitHub", f"❌ {msg}", "error")
                 save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
                 return False, msg, {}
             parent_sha = r_ref.json()["object"]["sha"]
@@ -326,6 +368,7 @@ async def publish_announcements_to_github(
             r_pc = await client.get(f"{base_api}/git/commits/{parent_sha}", headers=headers)
             if r_pc.status_code != 200:
                 msg = f"讀取前次提交失敗 ({r_pc.status_code})"
+                clog("GitHub", f"❌ {msg}", "error")
                 save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
                 return False, msg, {}
             base_tree = r_pc.json()["tree"]["sha"]
@@ -342,6 +385,7 @@ async def publish_announcements_to_github(
                 )
                 if rb.status_code not in (200, 201):
                     msg = f"上傳 {rel_path} 失敗 ({rb.status_code})"
+                    clog("GitHub", f"❌ {msg}", "error")
                     save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
                     return False, msg, {}
                 blob_entries.append({"path": rel_path, "mode": "100644", "type": "blob", "sha": rb.json()["sha"]})
@@ -353,6 +397,7 @@ async def publish_announcements_to_github(
             )
             if rt.status_code not in (200, 201):
                 msg = f"建立 Tree 失敗 ({rt.status_code})"
+                clog("GitHub", f"❌ {msg}", "error")
                 save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
                 return False, msg, {}
 
@@ -367,6 +412,7 @@ async def publish_announcements_to_github(
             )
             if rc.status_code not in (200, 201):
                 msg = f"建立 Commit 失敗 ({rc.status_code})"
+                clog("GitHub", f"❌ {msg}", "error")
                 save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
                 return False, msg, {}
             new_sha = rc.json()["sha"]
@@ -378,12 +424,14 @@ async def publish_announcements_to_github(
             )
             if ru.status_code not in (200, 201):
                 msg = f"更新分支失敗 ({ru.status_code})"
+                clog("GitHub", f"❌ {msg}", "error")
                 save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
                 return False, msg, {}
 
         short_sha = new_sha[:7]
         now_s = time.strftime("%Y-%m-%d %H:%M:%S")
-        remote_note = f"・含線上雙向校驗" if merged_remote_cnt else ""
+        elapsed = time.monotonic() - t0
+        remote_note = "・含線上雙向校驗" if merged_remote_cnt else ""
         ok_msg = f"已推送至 GitHub ({short_sha}・{meta['total_announcements']} 筆・消重 {dups_removed} 筆{remote_note})"
         save_cloud_config(
             {
@@ -397,6 +445,11 @@ async def publish_announcements_to_github(
             },
             cpath,
         )
+        clog(
+            "GitHub",
+            f"✅ 推送成功！Commit {short_sha}（{meta['total_announcements']} 筆・耗時 {elapsed:.1f}s）→ GitHub Pages 約 30 秒生效",
+            "ok",
+        )
         return True, ok_msg, {
             "commit_sha": short_sha,
             "meta": meta,
@@ -404,6 +457,7 @@ async def publish_announcements_to_github(
         }
     except Exception as exc:
         msg = f"推送異常 ({type(exc).__name__}: {str(exc)[:80]})"
+        clog("GitHub", f"❌ {msg}（耗時 {time.monotonic() - t0:.1f}s）", "error")
         try:
             save_cloud_config({"last_push_at": time.strftime("%Y-%m-%d %H:%M:%S"), "last_push_ok": False, "last_push_msg": msg}, cpath)
         except Exception:

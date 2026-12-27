@@ -65,6 +65,7 @@ from scraper.classifier import (
     normalize_recruit_type,
 )
 from scraper.cms_adapters import crawl_school
+from scraper.console_logger import clog, init_console, mask_url_secret
 from scraper.http_engine import PoliteHttpEngine
 from scraper.models import Announcement, SearchQuery
 from scraper.portal_adapters import SchoolIndex, fetch_all_portals, reattribute_cross_school
@@ -82,6 +83,8 @@ from teacher_search import (
     deduplicate_announcements,
     load_precrawled_announcements,
 )
+
+init_console()
 
 app = FastAPI(title=f"全台灣公私立教師甄選搜尋器 Web GUI {APP_VERSION_TAG}", version=APP_VERSION)
 
@@ -282,6 +285,11 @@ RAW_POOL: List[Announcement] = _base_tag_pool(load_precrawled_announcements())
 LAST_FILTERED: List[Announcement] = list(RAW_POOL)
 TRACKER = ChangeTracker(USER_DATA_DIR)
 TRACKER.seed_from_pool(RAW_POOL)
+clog(
+    "系統",
+    f"💾 本機永久資料夾：{USER_DATA_DIR}｜載入 {len(RAW_POOL)} 筆公告｜{len(TRACKER.sites)} 校端點｜{len(ALL_SCHOOLS)} 校名單",
+    "ok",
+)
 
 
 async def _execute_full_crawl(job: CrawlJob) -> None:
@@ -310,6 +318,11 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
     )
     job.schools_total = len(crawl_list)
 
+    clog(
+        "全面爬取",
+        f"🚀 任務 {job.job_id} 啟動｜範圍：{scope_desc}｜模式：{req.scope}｜目標校數：{len(crawl_list)} 校｜並行：{req.concurrency}｜覆蓋舊池：{'是' if req.clear_previous else '否'}",
+    )
+
     def _sync_pool() -> None:
         global RAW_POOL, POOL_VERSION
         RAW_POOL = _base_tag_pool(collected)
@@ -325,10 +338,17 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
         ) as engine:
             # 階段 1：抓取相關中央與縣市官方甄選平台（依所選地區智慧過濾不相關縣市平台）
             if req.scope in ("hybrid", "portal") and not job.cancel_requested:
+                t_p = time.monotonic()
                 job.phase = f"階段 1/3：抓取官方甄選平台（範圍：{scope_desc}）..."
+                clog("官方平台", f"🌐 階段 1/3 啟動：抓取全國與縣市官方甄選平台（範圍：{scope_desc}）...")
                 p_anns, portal_statuses = await fetch_all_portals(
                     engine, ALL_SCHOOLS, target_cities=target_cities or None
                 )
+                for p in portal_statuses:
+                    if p.count > 0:
+                        clog("官方平台", f"  ✅ {p.name} ({p.city})：取得 {p.count} 筆（{p.status.value}）", "ok")
+                    elif p.status.value not in ("OK", "SKIPPED"):
+                        clog("官方平台", f"  ⚠️ {p.name} ({p.city})：{p.status.value} {p.note[:60]}", "warn")
                 if target_levels:
                     p_anns = [a for a in p_anns if (not a.levels) or any(l in target_levels for l in a.levels)]
                 collected.extend(p_anns)
@@ -337,10 +357,17 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                     for p in portal_statuses
                 ]
                 _sync_pool()
+                clog(
+                    "官方平台",
+                    f"✅ 階段 1/3 完成：取得 {len(p_anns)} 筆原始公告｜目前去重池 {len(RAW_POOL)} 筆（耗時 {time.monotonic() - t_p:.1f}s）",
+                    "ok",
+                )
 
             # 階段 2：依所選「地區＋學校級別」全面爬取學校官網（同步寫入校網指紋基準供後續增量掃描）
             if req.scope in ("hybrid", "schools") and crawl_list and not job.cancel_requested:
+                t_s = time.monotonic()
                 job.phase = f"階段 2/3：爬取【{scope_desc}】學校官網（0 / {len(crawl_list)} 校）..."
+                clog("全面爬取", f"🏫 階段 2/3 啟動：並行爬取【{scope_desc}】共 {len(crawl_list)} 所學校官網...")
                 outer_sem = asyncio.Semaphore(max(1, min(req.concurrency, 42)))
 
                 async def _one(sch):
@@ -359,6 +386,11 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                                 job.ssl_fallbacks += 1
                             if anns:
                                 collected.extend(anns)
+                                clog(
+                                    "校網",
+                                    f"  ✅ {sch.city} {sch.name} ({rep.cms or 'HTML'}) +{len(anns)} 筆（{rep.elapsed_ms}ms）",
+                                    "ok",
+                                )
                         except Exception:
                             pass
                         finally:
@@ -366,12 +398,23 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                             job.phase = f"階段 2/3：爬取【{scope_desc}】學校官網（{job.schools_done} / {job.schools_total} 校）..."
                             if job.schools_done % 10 == 0 or job.schools_done == job.schools_total:
                                 _sync_pool()
+                                pct = round(job.schools_done * 100 / max(1, job.schools_total))
+                                clog(
+                                    "全面爬取",
+                                    f"📊 校網進度 {job.schools_done}/{job.schools_total} ({pct}%)｜目前唯一公告池 {len(RAW_POOL)} 筆｜SSL 降級 {job.ssl_fallbacks} 校",
+                                )
 
                 await asyncio.gather(*(_one(s) for s in crawl_list))
                 _sync_pool()
+                clog(
+                    "全面爬取",
+                    f"✅ 階段 2/3 完成：已掃描 {job.schools_done}/{job.schools_total} 校｜累積唯一公告 {len(RAW_POOL)} 筆（耗時 {time.monotonic() - t_s:.1f}s）",
+                    "ok",
+                )
 
             # 階段 3：深入爬取公告詳情頁 HTML 內文與附加檔案清單（優先所選地區／級別與非榜單校網公告）
             if req.crawl_body and RAW_POOL and not job.cancel_requested:
+                t_b = time.monotonic()
                 targets = [a for a in RAW_POOL if not a.body_fetched]
                 target_city_set = {c.replace("台", "臺") for c in target_cities}
                 target_lvl_set = set(target_levels)
@@ -387,11 +430,15 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                 cap = len(targets) if req.max_body_fetches <= 0 else min(len(targets), req.max_body_fetches)
                 job.bodies_total = cap
                 job.phase = f"階段 3/3：深入爬取公告詳情頁內文與附加檔案（0 / {cap} 篇）..."
+                clog("詳情內文", f"📄 階段 3/3 啟動：準備補爬 {cap} 篇公告詳情頁內文與附檔清單...")
 
                 def _on_body(done: int, total: int) -> None:
                     job.bodies_done = done
                     job.bodies_total = total
                     job.phase = f"階段 3/3：深入爬取公告詳情頁內文與附加檔案（{done} / {total} 篇）..."
+                    if done % 15 == 0 or done == total:
+                        pct = round(done * 100 / max(1, total))
+                        clog("詳情內文", f"📄 詳情頁補爬進度：{done}/{total} 篇 ({pct}%)")
 
                 if cap > 0:
                     job.bodies_ok = await enrich_announcements_with_body(
@@ -401,6 +448,11 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                     POOL_VERSION += 1
                     FILTER_CACHE.clear()
                     job.pool_count = len(RAW_POOL)
+                    clog(
+                        "詳情內文",
+                        f"✅ 階段 3/3 完成：成功補齊 {job.bodies_ok}/{cap} 篇詳情內文（耗時 {time.monotonic() - t_b:.1f}s）",
+                        "ok",
+                    )
 
         # 自動存回本機 JSON 並同步更新增量基準庫，下次可直接增量追蹤
         try:
@@ -411,8 +463,9 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
             )
             new_l, upd_p, _ = TRACKER.diff_announcements(RAW_POOL)
             TRACKER.commit_diff(job.job_id, new_l, upd_p, record_events=(len(new_l) + len(upd_p) <= 150))
-        except Exception:
-            pass
+            clog("系統", f"💾 已寫入本機永久資料庫：{PRECRAWLED_PATH}（{len(RAW_POOL)} 筆｜新增基準 {len(new_l)}、更新 {len(upd_p)}）", "ok")
+        except Exception as save_exc:
+            clog("系統", f"⚠️ 存檔至本機永久資料庫失敗：{save_exc}", "warn")
 
         # 若已開啟「全面爬取完成自動推送至 GitHub 公開站」，獨立執行推播
         cloud_note = ""
@@ -420,6 +473,7 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
             ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
             if ccfg.get("auto_publish_on_full_crawl") and ccfg.get("repo") and ccfg.get("token"):
                 job.phase = f"爬取完成，正在自動推送最新 {len(RAW_POOL)} 筆資料至 GitHub 公開檢視網站..."
+                clog("GitHub", f"🚀 全面爬取完成，觸發自動推送至 {ccfg['repo']}（{len(RAW_POOL)} 筆）...")
                 ok_cp, msg_cp, _ = await publish_announcements_to_github(
                     [a.to_dict() for a in RAW_POOL],
                     update_note=f"本機全面爬取同步【{scope_desc}】（共 {len(RAW_POOL)} 筆公告）",
@@ -429,18 +483,31 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                     out_dir=APP_DIR / "cloud_site" / "data",
                 )
                 cloud_note = f"｜☁️ {'成功' if ok_cp else '失敗'}：{msg_cp}"
+            else:
+                reason = "未開啟全爬自動推播" if not ccfg.get("auto_publish_on_full_crawl") else "未設定 GitHub 倉庫或金鑰"
+                clog("GitHub", f"⏭️ 全面爬取後略過自動推送（{reason}）")
 
         LAST_FILTERED = list(RAW_POOL)
         job.status = "stopped" if job.cancel_requested else "done"
+        elapsed_total = round(time.monotonic() - job.started_at, 1)
         job.phase = (
             f"已停止爬取【{scope_desc}】，共保留 {len(RAW_POOL)} 筆公告（可立即切至「條件篩選」分頁查詢）"
             if job.cancel_requested
             else f"爬取完成【{scope_desc}】！共收集 {len(RAW_POOL)} 筆公告（含 {job.bodies_ok} 篇詳情內文），已建立基準指紋供後續增量追蹤。{cloud_note}"
         )
+        if job.cancel_requested:
+            clog("全面爬取", f"⏹️ 任務 {job.job_id} 已手動停止｜保留 {len(RAW_POOL)} 筆（耗時 {elapsed_total}s）", "warn")
+        else:
+            clog(
+                "全面爬取",
+                f"🏁 任務 {job.job_id} 全部完成！共 {len(RAW_POOL)} 筆公告（新補內文 {job.bodies_ok} 篇｜總耗時 {elapsed_total}s）",
+                "ok",
+            )
     except Exception as exc:
         job.status = "error"
         job.error = f"{type(exc).__name__}: {exc}"
         job.phase = f"發生錯誤：{job.error}"
+        clog("全面爬取", f"❌ 任務 {job.job_id} 發生異常：{job.error}", "error")
     finally:
         job.finished_at = time.monotonic()
 
@@ -550,6 +617,7 @@ async def api_crawl_stop(job_id: str) -> Dict[str, Any]:
     if not job:
         raise HTTPException(status_code=404, detail="找不到此爬取任務")
     job.cancel_requested = True
+    clog("全面爬取", f"🛑 收到停止指令：正在安全中止任務 {job_id}...", "warn")
     return {"job_id": job_id, "status": "stopping"}
 
 
@@ -795,10 +863,16 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
         job.candidates_total = len(candidates)
         job.cached_pdfs = sum(1 for a in candidates if a.pdf_fetched and a.pdf_text)
 
+        q_preview = req.pdf_query.strip() or ("、".join(req.subjects + req.keywords) or "全部條件")
+        need = [a for a in candidates if not a.pdf_fetched] if req.fetch_missing_pdfs else []
+        cap = (len(need) if req.max_pdfs <= 0 else min(len(need), req.max_pdfs)) if req.fetch_missing_pdfs else 0
+        clog(
+            "PDF檢索",
+            f"📑 任務 {job.job_id} 啟動｜候選 {len(candidates)} 筆｜快取 {job.cached_pdfs} 份｜待補抓 {cap} 則｜關鍵字：{q_preview[:60]}",
+        )
+
         # 2. 若有未解析過 PDF 的候選公告，即時補抓詳情頁附件並下載解析 PDF
         if req.fetch_missing_pdfs and candidates and not job.cancel_requested:
-            need = [a for a in candidates if not a.pdf_fetched]
-            cap = len(need) if req.max_pdfs <= 0 else min(len(need), req.max_pdfs)
             job.to_fetch_total = cap
             if cap > 0:
                 job.phase = f"正在解析篩選結果之 PDF 簡章內文（0 / {cap} 則公告，已有 {job.cached_pdfs} 篇快取）..."
@@ -808,6 +882,9 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
                     job.to_fetch_total = total
                     job.pdfs_parsed_ok = parsed_ok
                     job.phase = f"正在解析篩選結果之 PDF 簡章內文（{done} / {total} 則公告｜新解析 {parsed_ok} 份 PDF｜原快取 {job.cached_pdfs} 份）..."
+                    if done % 5 == 0 or done == total:
+                        pct = round(done * 100 / max(1, total))
+                        clog("PDF檢索", f"📑 PDF 解析進度：{done}/{total} ({pct}%)｜新解析成功 {parsed_ok} 份")
 
                 async with PoliteHttpEngine(max_concurrency=12, timeout_sec=12.0, respect_robots=False, max_retries=0) as engine:
                     await enrich_announcements_with_pdfs(
@@ -862,16 +939,23 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
         LAST_FILTERED = hits
 
         total_pdfs_ready = sum(1 for a in candidates if a.pdf_fetched and a.pdf_text)
+        elapsed_pdf = round(time.monotonic() - job.started_at, 1)
         job.status = "stopped" if job.cancel_requested else "done"
         job.phase = (
             f"PDF 內文檢索已停止：目前於 {job.candidates_total} 筆篩選候選中命中 {len(hits)} 筆（共 {total_pdfs_ready} 份 PDF 可檢索）。"
             if job.cancel_requested
             else f"PDF 內文檢索完成！於 {job.candidates_total} 筆篩選候選（含 {total_pdfs_ready} 份已解析 PDF 簡章）中命中 {len(hits)} 筆。"
         )
+        clog(
+            "PDF檢索",
+            f"{'⏹️ 已停止' if job.cancel_requested else '✅ 檢索完成'}：命中 {len(hits)} 筆（可用 PDF {total_pdfs_ready} 份｜耗時 {elapsed_pdf}s）",
+            "warn" if job.cancel_requested else "ok",
+        )
     except Exception as exc:
         job.status = "error"
         job.error = f"{type(exc).__name__}: {exc}"
         job.phase = f"PDF 內文檢索發生錯誤：{job.error}"
+        clog("PDF檢索", f"❌ PDF 內文檢索發生錯誤：{job.error}", "error")
     finally:
         job.finished_at = time.monotonic()
 
@@ -922,6 +1006,7 @@ async def api_pdf_search_stop(job_id: str) -> Dict[str, Any]:
     if not job:
         raise HTTPException(status_code=404, detail="PDF search job not found")
     job.cancel_requested = True
+    clog("PDF檢索", f"🛑 收到停止指令：中止 PDF 檢索任務 {job_id}", "warn")
     return {"job_id": job_id, "cancel_requested": True}
 
 
@@ -1069,6 +1154,13 @@ def _apply_tracker_config(req: TrackerConfigRequest) -> None:
         "watch_filter": req.watch_filter.model_dump(),
     })
     TRACKER.save()
+    wh = TRACKER.tracker_config.get("webhook_url") or ""
+    wh_lbl = f"已設定 ({mask_url_secret(wh)})" if wh else "未設定"
+    clog(
+        "排程",
+        f"⚙️ 已套用本機追蹤設定（每 {TRACKER.tracker_config['interval_minutes']} 分｜模式={TRACKER.tracker_config['scope']}｜"
+        f"校數上限={TRACKER.tracker_config['max_schools'] or '全掃'}｜Webhook={wh_lbl}）",
+    )
 
 
 def _match_watch_filter(ann: Announcement, wf: Dict[str, Any]) -> Tuple[bool, Announcement]:
@@ -1096,6 +1188,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
     """
     global RAW_POOL, LAST_FILTERED, POOL_VERSION
     if TRACKER_RT.is_scanning:
+        clog("增量掃描", "⏳ 已有增量掃描進行中，略過重複觸發", "warn")
         return {"status": "already_running"}
 
     cfg = TRACKER.tracker_config
@@ -1121,20 +1214,37 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
     fresh_candidates: List[Announcement] = []
     bodies_fetched = 0
 
+    city_lbl = "全台灣" if not target_cities else "・".join(target_cities[:4]) + (f"等{len(target_cities)}縣市" if len(target_cities) > 4 else "")
+    lvl_lbl = "全級別" if not target_levels else "/".join(target_levels)
+    clog(
+        "增量掃描",
+        f"⚡ 任務 {run_id} 開始（觸發：{trigger}｜模式：{scope}｜範圍：{city_lbl}・{lvl_lbl}｜校網上限：{max_schools or '全掃'}）",
+    )
+
     try:
         async with PoliteHttpEngine(max_concurrency=32, timeout_sec=10.0, respect_robots=True) as engine:
             # 1. 官方平台增量檢查
             if scope in ("hybrid", "portal") and not TRACKER_RT.cancel_requested:
+                t_p = time.monotonic()
                 TRACKER_RT.phase = "增量掃描 1/3：檢查全國與縣市官方甄選平台..."
-                p_anns, _p_stats = await fetch_all_portals(
+                clog("官方平台", f"🌐 [增量 1/3] 檢查官方甄選平台（{city_lbl}）...")
+                p_anns, p_stats = await fetch_all_portals(
                     engine, ALL_SCHOOLS, target_cities=target_cities or None
                 )
+                hit_portals = [f"{p.name}:{p.count}" for p in p_stats if p.count > 0]
                 if target_levels:
                     p_anns = [a for a in p_anns if (not a.levels) or any(l in target_levels for l in a.levels)]
                 fresh_candidates.extend(p_anns)
+                clog(
+                    "官方平台",
+                    f"✅ [增量 1/3] 官方平台取得 {len(p_anns)} 筆（耗時 {time.monotonic() - t_p:.1f}s）"
+                    + (f"｜{'、'.join(hit_portals[:6])}{'…' if len(hit_portals) > 6 else ''}" if hit_portals else ""),
+                    "ok",
+                )
 
             # 2. 學校官網三層增量檢查（HTTP 304 -> 頁面指紋 -> 公告板指紋）
             if scope in ("hybrid", "schools") and not TRACKER_RT.cancel_requested:
+                t_s = time.monotonic()
                 base_schools = prioritize_schools(
                     filter_schools(
                         ALL_SCHOOLS,
@@ -1146,6 +1256,7 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                 scan_list = base_schools if max_schools <= 0 else base_schools[:max_schools]
                 TRACKER_RT.sites_total = len(scan_list)
                 TRACKER_RT.phase = f"增量掃描 2/3：比對校網指紋（0 / {len(scan_list)} 校）..."
+                clog("增量掃描", f"🏫 [增量 2/3] 開始三層指紋比對（共 {len(scan_list)} 校：HTTP 304 → 頁面指紋 → 公告板指紋）...")
                 outer_sem = asyncio.Semaphore(28)
 
                 async def _check_school(sch) -> None:
@@ -1174,6 +1285,11 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                                 TRACKER_RT.sites_changed += 1
                                 if anns:
                                     fresh_candidates.extend(anns)
+                                    clog(
+                                        "校網",
+                                        f"  🔔 偵測變動：{sch.city} {sch.name} ({rep.cms or 'HTML'}) -> {len(anns)} 筆（{rep.elapsed_ms}ms）",
+                                        "ok",
+                                    )
                         except Exception:
                             pass
                         finally:
@@ -1183,8 +1299,21 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                                     f"增量掃描 2/3：已查 {TRACKER_RT.sites_done}/{TRACKER_RT.sites_total} 校"
                                     f"（304略過 {TRACKER_RT.sites_304}｜指紋未變 {TRACKER_RT.sites_hash_skipped}｜有變動 {TRACKER_RT.sites_changed}）"
                                 )
+                            if TRACKER_RT.sites_done % 10 == 0 or TRACKER_RT.sites_done == TRACKER_RT.sites_total:
+                                pct = round(TRACKER_RT.sites_done * 100 / max(1, TRACKER_RT.sites_total))
+                                clog(
+                                    "增量掃描",
+                                    f"📊 校網比對 {TRACKER_RT.sites_done}/{TRACKER_RT.sites_total} ({pct}%)｜"
+                                    f"304略過 {TRACKER_RT.sites_304}｜指紋未變 {TRACKER_RT.sites_hash_skipped}｜"
+                                    f"冷卻略過 {TRACKER_RT.sites_error_skipped}｜有變動 {TRACKER_RT.sites_changed}",
+                                )
 
                 await asyncio.gather(*(_check_school(s) for s in scan_list))
+                clog(
+                    "增量掃描",
+                    f"✅ [增量 2/3] 校網比對完成（{TRACKER_RT.sites_done} 校・耗時 {time.monotonic() - t_s:.1f}s｜有變動 {TRACKER_RT.sites_changed} 校）",
+                    "ok",
+                )
 
             # 3. 雜訊濾除、校名歸屬修正與公告級別增量 Diff
             q_none = SearchQuery(include_results=True, exclude_kindergarten=False)
@@ -1201,14 +1330,27 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
 
             new_list, updated_pairs, unchanged_cnt = TRACKER.diff_announcements(cleaned_fresh)
             delta_items = list(new_list) + [a for a, _prev in updated_pairs]
+            clog(
+                "增量掃描",
+                f"🔎 公告比對結果：🆕 新增 {len(new_list)} 筆｜✏️ 更新 {len(updated_pairs)} 筆｜未變動 {unchanged_cnt} 筆（本輪候選 {len(cleaned_fresh)} 筆）",
+                "ok" if delta_items else "info",
+            )
+            for a in new_list[:6]:
+                clog("增量掃描", f"  🆕 {a.city} {a.school_name or '(平台)'}｜{a.title[:58]}", "ok")
+            for a, _prev in updated_pairs[:3]:
+                clog("增量掃描", f"  ✏️ {a.city} {a.school_name or '(平台)'}｜{a.title[:58]}")
+            if len(delta_items) > 9:
+                clog("增量掃描", f"  …其餘另有 {len(delta_items) - 9} 筆變動公告")
 
             # 4. 僅針對「真正新增或更新」的變動公告爬取詳情頁內文與附檔！
             if crawl_body_new and delta_items and not TRACKER_RT.cancel_requested:
                 cap = min(len(delta_items), 80)
                 TRACKER_RT.phase = f"增量掃描 3/3：僅對 {cap} 則新變動公告爬取詳情頁內文..."
+                clog("詳情內文", f"📄 [增量 3/3] 僅對 {cap} 則新變動公告補爬詳情頁內文...")
                 bodies_fetched = await enrich_announcements_with_body(
                     engine, delta_items, max_body_fetches=cap, follow_attached_pdfs=False
                 )
+                clog("詳情內文", f"✅ [增量 3/3] 已補齊 {bodies_fetched}/{cap} 則新公告詳情內文", "ok")
                 # 內文補齊後重新分類與評分
                 for i, a in enumerate(new_list):
                     _, new_list[i] = classify_and_score(a, q_none)
@@ -1239,8 +1381,9 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                     json.dumps([a.to_dict() for a in RAW_POOL], ensure_ascii=False),
                     encoding="utf-8",
                 )
-            except Exception:
-                pass
+                clog("系統", f"💾 已合併 {len(delta_items)} 筆新變動並存回本機永久庫（目前總計 {len(RAW_POOL)} 筆）", "ok")
+            except Exception as save_exc:
+                clog("系統", f"⚠️ 本機永久庫存檔失敗：{save_exc}", "warn")
 
         created_events = TRACKER.commit_diff(
             run_id=run_id,
@@ -1253,12 +1396,19 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
         # 7. 若設定了 Webhook 且有符合追蹤條件的新公告，發送即時推播（與雲端推送完全分開獨立運作）
         alert_events = [ev for ev in created_events if ev.get("matched_watch_filter")]
         webhook_status = ""
-        if alert_events and cfg.get("webhook_url"):
-            try:
-                ok_wh, wh_msg = await send_webhook_notification(str(cfg["webhook_url"]), alert_events)
-                webhook_status = f"Webhook {'成功' if ok_wh else '失敗'}({wh_msg})"
-            except Exception as wh_exc:
-                webhook_status = f"Webhook 失敗({type(wh_exc).__name__})"
+        if cfg.get("webhook_url"):
+            if alert_events:
+                try:
+                    ok_wh, wh_msg = await send_webhook_notification(str(cfg["webhook_url"]), alert_events)
+                    webhook_status = f"Webhook {'成功' if ok_wh else '失敗'}({wh_msg})"
+                except Exception as wh_exc:
+                    webhook_status = f"Webhook 失敗({type(wh_exc).__name__})"
+                    clog("Webhook", f"❌ 發送異常：{wh_exc}", "error")
+            else:
+                clog("Webhook", f"⏭️ 本輪無符合追蹤條件之新公告（新增/更新共 {len(created_events)} 則），略過發送")
+        else:
+            if alert_events:
+                clog("Webhook", f"ℹ️ 偵測到 {len(alert_events)} 則符合條件新公告（尚未設定 Webhook 網址，未發送外部通知）")
 
         # 8. 獨立執行「本機即時監視 → GitHub 公開檢視網站自動推播」（與 Webhook 完全互不干擾）
         cloud_push_status = ""
@@ -1283,6 +1433,11 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                 cloud_push_status = f"☁️ {'成功' if ok_cp else '失敗'}({cp_msg})"
             else:
                 cloud_push_status = "☁️ 無新變動略過推送"
+                clog("GitHub", "⏭️ 本輪增量無新變動（且未勾選強制心跳同步），略過 GitHub 推送")
+        else:
+            if delta_items:
+                reason = "未開啟增量自動推播" if not ccfg.get("auto_publish_on_watch") else "未設定 GitHub 倉庫或金鑰"
+                clog("GitHub", f"⏭️ 略過自動推送至 GitHub（{reason}）")
 
         duration = round(time.monotonic() - t0, 1)
         run_summary = {
@@ -1318,9 +1473,18 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
             + (f"｜{webhook_status}" if webhook_status else "")
             + (f"｜{cloud_push_status}" if cloud_push_status else "")
         )
+        clog(
+            "增量掃描",
+            f"🏁 任務 {run_id} 完成（耗時 {duration}s）｜新增 {len(new_list)}、更新 {len(updated_pairs)}、命中追蹤 {len(alert_events)}｜"
+            f"略過未變動校網 {skipped_total} 校"
+            + (f"｜{webhook_status}" if webhook_status else "")
+            + (f"｜{cloud_push_status}" if cloud_push_status else ""),
+            "ok",
+        )
         return run_summary
     except Exception as exc:
         TRACKER_RT.phase = f"增量掃描發生錯誤：{type(exc).__name__}: {exc}"
+        clog("增量掃描", f"❌ 任務 {run_id} 發生異常：{type(exc).__name__}: {exc}", "error")
         return {"error": str(exc)}
     finally:
         TRACKER_RT.is_scanning = False
@@ -1336,8 +1500,11 @@ async def _scheduler_loop(run_immediately: bool = True) -> None:
             first = False
             if not TRACKER_RT.scheduler_enabled:
                 break
-            interval_sec = max(60, int(TRACKER.tracker_config.get("interval_minutes") or 30) * 60)
+            interval_min = max(1, int(TRACKER.tracker_config.get("interval_minutes") or 30))
+            interval_sec = max(60, interval_min * 60)
             TRACKER_RT.next_run_epoch = time.time() + interval_sec
+            next_at = time.strftime("%H:%M:%S", time.localtime(TRACKER_RT.next_run_epoch))
+            clog("排程", f"⏳ 下次自動增量掃描時間：{next_at}（{interval_min} 分鐘後）")
             # 每秒檢查一次取消旗標，讓停止指令即時生效
             remaining = interval_sec
             while remaining > 0 and TRACKER_RT.scheduler_enabled:
@@ -1425,6 +1592,11 @@ async def api_tracker_start(req: TrackerConfigRequest) -> Dict[str, Any]:
     TRACKER_RT.scheduler_enabled = True
     if not req.run_immediately:
         TRACKER_RT.next_run_epoch = time.time() + max(60, int(TRACKER.tracker_config["interval_minutes"]) * 60)
+    clog(
+        "排程",
+        f"▶️ 已啟動定時自動追蹤（每 {TRACKER.tracker_config['interval_minutes']} 分鐘｜立即執行：{'是' if req.run_immediately else '否'}）",
+        "ok",
+    )
     TRACKER_RT.scheduler_task = asyncio.create_task(_scheduler_loop(run_immediately=req.run_immediately))
     return {"status": "scheduled", "interval_minutes": TRACKER.tracker_config["interval_minutes"]}
 
@@ -1439,6 +1611,7 @@ async def api_tracker_stop() -> Dict[str, Any]:
     if TRACKER_RT.scheduler_task and not TRACKER_RT.scheduler_task.done():
         TRACKER_RT.scheduler_task.cancel()
     TRACKER_RT.phase = "定時追蹤已停止（基準指紋與歷史紀錄已保留，隨時可重新啟動）"
+    clog("排程", "⏹️ 已停止定時自動追蹤（基準指紋與歷史紀錄已永久保留）", "warn")
     return {"status": "stopped"}
 
 
@@ -1499,6 +1672,7 @@ async def api_cloud_export(note: str = "本機 Web GUI 匯出最新資料") -> D
     """將目前 RAW_POOL 匯出至 cloud_site/data/（meta.json + announcements.json.gz + schools.json.gz）。"""
     from cloud_export import export_cloud_dataset
 
+    clog("GitHub", f"📦 開始本機匯出靜態資料檔（{len(RAW_POOL)} 筆公告）...")
     meta = export_cloud_dataset(
         data_dir=APP_DIR / "data",
         out_dir=APP_DIR / "cloud_site" / "data",
@@ -1506,6 +1680,7 @@ async def api_cloud_export(note: str = "本機 Web GUI 匯出最新資料") -> D
         updated_by="local-gui",
         anns_override=[a.to_dict() for a in RAW_POOL],
     )
+    clog("GitHub", f"✅ 靜態資料檔匯出完成：{meta.get('total_announcements', 0)} 筆（{meta.get('announcements_gz_kb', '?')} KB｜hash={meta.get('data_hash', '')}）", "ok")
     return {"ok": True, "meta": meta}
 
 
@@ -1561,6 +1736,7 @@ def main() -> None:
     import uvicorn
     from scraper.http_engine import silence_windows_proactor_errors
 
+    init_console()
     silence_windows_proactor_errors()
 
     parser = argparse.ArgumentParser(description=f"全台灣教師甄選搜尋器 Web GUI {APP_VERSION_TAG}")
@@ -1571,16 +1747,27 @@ def main() -> None:
     args = parser.parse_args()
 
     url = f"http://{args.host}:{args.port}"
-    print(f"\n=======================================================")
-    print(f"  全台灣公私立教師甄選搜尋器 Web GUI {APP_VERSION_TAG} 已啟動")
-    print(f"  本機主介面：{url}")
-    print(f"  公開檢視預覽：{url}/cloud/")
-    print(f"  💾 本機永久資料夾：{USER_DATA_DIR}")
-    print(f"     （金鑰、Webhook、已爬公告與指紋永久存於此，升級新版免重填免重爬）")
-    print(f"  已載入全台名單：{len(ALL_SCHOOLS)} 校 ｜ 現有公告池：{len(RAW_POOL)} 筆")
-    print(f"  增量基準庫：{len(TRACKER.known_announcements)} 筆指紋 ｜ {len(TRACKER.sites)} 校端點")
-    print(f"  按 Ctrl+C 可關閉程式")
-    print(f"=======================================================\n")
+    ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+    wh_url = str(TRACKER.tracker_config.get("webhook_url") or "").strip()
+    print(f"\n=======================================================", flush=True)
+    print(f"  全台灣公私立教師甄選搜尋器 Web GUI {APP_VERSION_TAG} 已啟動", flush=True)
+    print(f"  本機主介面：{url}", flush=True)
+    print(f"  公開檢視預覽：{url}/cloud/", flush=True)
+    print(f"  💾 本機永久資料夾：{USER_DATA_DIR}", flush=True)
+    print(f"     （金鑰、Webhook、已爬公告與指紋永久存於此，升級新版免重填免重爬）", flush=True)
+    print(f"  已載入全台名單：{len(ALL_SCHOOLS)} 校 ｜ 現有公告池：{len(RAW_POOL)} 筆", flush=True)
+    print(f"  增量基準庫：{len(TRACKER.known_announcements)} 筆指紋 ｜ {len(TRACKER.sites)} 校端點", flush=True)
+    print(f"  🔔 Webhook：{mask_url_secret(wh_url) if wh_url else '未設定'}", flush=True)
+    print(
+        f"  ☁️ GitHub 推播：{ccfg.get('repo') or '未設定'}（金鑰：{'已儲存' if ccfg.get('token') else '未設定'}｜"
+        f"增量自動推：{'開' if ccfg.get('auto_publish_on_watch') else '關'}｜"
+        f"全爬自動推：{'開' if ccfg.get('auto_publish_on_full_crawl') else '關'}）",
+        flush=True,
+    )
+    print(f"  🖥️ 即時工作記錄已啟用：全面爬取／增量掃描／PDF檢索／Webhook／GitHub 皆會即時顯示於此視窗", flush=True)
+    print(f"  按 Ctrl+C 可關閉程式", flush=True)
+    print(f"=======================================================\n", flush=True)
+    clog("系統", f"🟢 後台服務待命中（{url}），所有背景任務進度將即時列印於此黑窗...", "ok")
 
     if not args.no_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
