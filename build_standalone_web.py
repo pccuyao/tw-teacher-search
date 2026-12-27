@@ -120,14 +120,50 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .att-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .att-pill:hover { border-color: #9333ea; color: #9333ea; text-decoration: none; }
     input[type="date"] { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); font-size: 13px; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    @media (max-width: 768px) {
+      .wrap { padding: 10px 10px 28px; }
+      header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
+      header > div:last-child { width: 100%; }
+      h1 { font-size: 1.06rem; line-height: 1.35; }
+      .tabs { gap: 6px; margin-bottom: 10px; padding-bottom: 4px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+      .tabs::-webkit-scrollbar { display: none; }
+      .tab-btn { flex-shrink: 0; padding: 8px 12px; font-size: 12.5px; min-height: 38px; }
+      .card, .pdf-card { padding: 12px; border-radius: 10px; margin-bottom: 10px; }
+      .grid { grid-template-columns: 1fr; gap: 10px; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .portal-grid { grid-template-columns: 1fr; }
+      input[type="text"], input[type="date"], select { font-size: 16px; min-height: 40px; }
+      .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
+      .actions { flex-direction: column; align-items: stretch; gap: 8px; }
+      .actions > div { width: 100%; }
+      #allQuickKw, #allDateRange, #allSortBy, #resSortBy, #resBatchSize, #pdfOfflineInput {
+        width: 100% !important; min-width: 0 !important; flex: 1 1 100% !important;
+      }
+      #dateFrom, #dateTo { width: calc(50% - 14px) !important; flex: 1 1 120px; }
+      .att-pill { max-width: 100%; white-space: normal; word-break: break-word; padding: 5px 9px; }
+      .table-wrap { overflow-x: visible; }
+      table, thead, tbody, tr, td { display: block; width: 100%; }
+      thead { display: none; }
+      tbody tr {
+        background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+        margin: 0 0 10px 0; padding: 10px 12px;
+      }
+      tbody tr:hover td { background: transparent; }
+      tbody td { border: none; padding: 2px 0; font-size: 13.5px; word-break: break-word; }
+      tbody td:first-child { font-size: 11px; color: var(--muted); }
+      tbody td:nth-child(2), tbody td:nth-child(3) { display: inline-block; width: auto; margin-right: 8px; }
+      tbody td:nth-child(5) { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 14px; }
+      tbody td[colspan] { display: block !important; width: 100% !important; text-align: center !important; padding: 18px 8px !important; }
+    }
   </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.3）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.3・22 縣市深度擴充＋詳情頁日期校準＋領域括號消歧＋信效度評級）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.9）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.9・手機響應式卡片排版＋22 縣市深度擴充＋信效度評級）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>

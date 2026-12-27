@@ -474,13 +474,9 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
             if ccfg.get("auto_publish_on_full_crawl") and ccfg.get("repo") and ccfg.get("token"):
                 job.phase = f"爬取完成，正在自動推送最新 {len(RAW_POOL)} 筆資料至 GitHub 公開檢視網站..."
                 clog("GitHub", f"🚀 全面爬取完成，觸發自動推送至 {ccfg['repo']}（{len(RAW_POOL)} 筆）...")
-                ok_cp, msg_cp, _ = await publish_announcements_to_github(
-                    [a.to_dict() for a in RAW_POOL],
+                ok_cp, msg_cp, _ = await _run_serialized_cloud_publish(
                     update_note=f"本機全面爬取同步【{scope_desc}】（共 {len(RAW_POOL)} 筆公告）",
                     updated_by="local-full-crawl",
-                    config_path=USER_DATA_DIR / "cloud_sync.json",
-                    data_dir=APP_DIR / "data",
-                    out_dir=APP_DIR / "cloud_site" / "data",
                 )
                 cloud_note = f"｜☁️ {'成功' if ok_cp else '失敗'}：{msg_cp}"
             else:
@@ -1422,13 +1418,10 @@ async def _execute_incremental_scan(trigger: str = "manual") -> Dict[str, Any]:
                     if delta_items
                     else f"本機即時監視心跳同步（無新增變動｜總計 {len(RAW_POOL)} 筆）"
                 )
-                ok_cp, cp_msg, _ = await publish_announcements_to_github(
-                    [a.to_dict() for a in RAW_POOL],
+                ok_cp, cp_msg, _ = await _run_serialized_cloud_publish(
                     update_note=note_cp,
                     updated_by=f"local-watch({trigger})",
-                    config_path=USER_DATA_DIR / "cloud_sync.json",
-                    data_dir=APP_DIR / "data",
-                    out_dir=APP_DIR / "cloud_site" / "data",
+                    force_push=bool(ccfg.get("push_even_if_unchanged")),
                 )
                 cloud_push_status = f"☁️ {'成功' if ok_cp else '失敗'}({cp_msg})"
             else:
@@ -1628,8 +1621,152 @@ async def api_tracker_clear_history() -> Dict[str, Any]:
 
 
 # ===========================================================================
-# 本機（AppData 永久儲存）→ GitHub 純靜態網站 自動／手動推播 API（v5.7）
+# 本機（AppData 永久儲存）→ GitHub 純靜態網站 獨立定時／手動推播 API（v5.9）
 # ===========================================================================
+
+
+@dataclass
+class CloudSchedulerRuntime:
+    enabled: bool = False
+    is_pushing: bool = False
+    interval_minutes: int = 60
+    next_push_epoch: Optional[float] = None
+    last_status: str = ""
+    task: Optional[asyncio.Task] = None
+
+
+CLOUD_SCHED_RT = CloudSchedulerRuntime()
+_CLOUD_PUSH_LOCKS: Dict[int, asyncio.Lock] = {}
+
+
+def _get_cloud_push_lock() -> asyncio.Lock:
+    loop_id = id(asyncio.get_running_loop())
+    lock = _CLOUD_PUSH_LOCKS.get(loop_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _CLOUD_PUSH_LOCKS[loop_id] = lock
+    return lock
+
+
+def _cloud_scheduler_public_state() -> Dict[str, Any]:
+    next_in_sec = None
+    next_at_str = ""
+    if CLOUD_SCHED_RT.enabled and CLOUD_SCHED_RT.next_push_epoch:
+        next_in_sec = max(0, int(CLOUD_SCHED_RT.next_push_epoch - time.time()))
+        next_at_str = time.strftime("%H:%M:%S", time.localtime(CLOUD_SCHED_RT.next_push_epoch))
+    return {
+        "enabled": CLOUD_SCHED_RT.enabled,
+        "is_pushing": CLOUD_SCHED_RT.is_pushing,
+        "interval_minutes": CLOUD_SCHED_RT.interval_minutes,
+        "next_push_in_sec": next_in_sec,
+        "next_push_at": next_at_str,
+        "last_status": CLOUD_SCHED_RT.last_status,
+    }
+
+
+async def _run_serialized_cloud_publish(
+    *,
+    update_note: str,
+    updated_by: str,
+    cfg_override: Optional[Dict[str, Any]] = None,
+    force_push: bool = False,
+) -> Tuple[bool, str, Dict[str, Any]]:
+    async with _get_cloud_push_lock():
+        CLOUD_SCHED_RT.is_pushing = True
+        try:
+            ok, msg, details = await publish_announcements_to_github(
+                [a.to_dict() for a in RAW_POOL],
+                update_note=update_note,
+                updated_by=updated_by,
+                cfg_override=cfg_override,
+                config_path=USER_DATA_DIR / "cloud_sync.json",
+                data_dir=APP_DIR / "data",
+                out_dir=APP_DIR / "cloud_site" / "data",
+                force_push=force_push,
+            )
+            CLOUD_SCHED_RT.last_status = f"{'✅' if ok else '❌'} {msg}"
+            return ok, msg, details
+        finally:
+            CLOUD_SCHED_RT.is_pushing = False
+
+
+async def _cloud_publish_scheduler_loop(run_immediately: bool = False) -> None:
+    """獨立於本機增量掃描與 Webhook 的 GitHub 公開站定時推播迴圈。"""
+    first = True
+    try:
+        while CLOUD_SCHED_RT.enabled:
+            cfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+            interval_min = max(5, min(int(cfg.get("publish_interval_minutes") or 60), 1440))
+            CLOUD_SCHED_RT.interval_minutes = interval_min
+            if not first or run_immediately:
+                CLOUD_SCHED_RT.next_push_epoch = None
+                if cfg.get("repo") and cfg.get("token"):
+                    clog(
+                        "GitHub",
+                        f"⏰ 獨立定時推播觸發（每 {interval_min} 分鐘｜目前本機庫 {len(RAW_POOL)} 筆）...",
+                    )
+                    await _run_serialized_cloud_publish(
+                        update_note=f"本機獨立定時推播（每 {interval_min} 分鐘｜共 {len(RAW_POOL)} 筆公告）",
+                        updated_by=f"local-scheduled({interval_min}m)",
+                        force_push=bool(cfg.get("push_even_if_unchanged")),
+                    )
+                else:
+                    CLOUD_SCHED_RT.last_status = "⚠️ 尚未設定 GitHub 倉庫或金鑰，等待設定後下次推播"
+                    clog("GitHub", "⚠️ 定時推播觸發但尚未設定 GitHub 倉庫或金鑰，略過本輪", "warn")
+            first = False
+            if not CLOUD_SCHED_RT.enabled:
+                break
+            interval_sec = max(60, interval_min * 60)
+            CLOUD_SCHED_RT.next_push_epoch = time.time() + interval_sec
+            next_at = time.strftime("%H:%M:%S", time.localtime(CLOUD_SCHED_RT.next_push_epoch))
+            clog("GitHub", f"⏳ 下次獨立定時推播時間：{next_at}（{interval_min} 分鐘後）")
+            remaining = interval_sec
+            while remaining > 0 and CLOUD_SCHED_RT.enabled:
+                await asyncio.sleep(min(1.0, remaining))
+                remaining -= 1
+    except asyncio.CancelledError:
+        pass
+    finally:
+        CLOUD_SCHED_RT.next_push_epoch = None
+
+
+async def _start_cloud_scheduler(interval_minutes: int, run_immediately: bool = False) -> None:
+    interval_min = max(5, min(int(interval_minutes or 60), 1440))
+    if CLOUD_SCHED_RT.task and not CLOUD_SCHED_RT.task.done():
+        CLOUD_SCHED_RT.enabled = False
+        CLOUD_SCHED_RT.task.cancel()
+        try:
+            await CLOUD_SCHED_RT.task
+        except Exception:
+            pass
+    CLOUD_SCHED_RT.enabled = True
+    CLOUD_SCHED_RT.interval_minutes = interval_min
+    if not run_immediately:
+        CLOUD_SCHED_RT.next_push_epoch = time.time() + max(60, interval_min * 60)
+    clog(
+        "GitHub",
+        f"▶️ 已啟動 GitHub 公開站獨立定時推播（每 {interval_min} 分鐘｜立即執行：{'是' if run_immediately else '否'}｜與 Webhook 完全獨立）",
+        "ok",
+    )
+    CLOUD_SCHED_RT.task = asyncio.create_task(_cloud_publish_scheduler_loop(run_immediately=run_immediately))
+
+
+async def _stop_cloud_scheduler(persist_disable: bool = False) -> None:
+    was_running = CLOUD_SCHED_RT.enabled or (CLOUD_SCHED_RT.task is not None and not CLOUD_SCHED_RT.task.done())
+    CLOUD_SCHED_RT.enabled = False
+    CLOUD_SCHED_RT.next_push_epoch = None
+    if CLOUD_SCHED_RT.task and not CLOUD_SCHED_RT.task.done():
+        CLOUD_SCHED_RT.task.cancel()
+        try:
+            await CLOUD_SCHED_RT.task
+        except Exception:
+            pass
+    CLOUD_SCHED_RT.task = None
+    if persist_disable:
+        save_cloud_config({"auto_publish_schedule_enabled": False}, USER_DATA_DIR / "cloud_sync.json")
+    if was_running:
+        CLOUD_SCHED_RT.last_status = "⏹️ 已停止獨立定時推播"
+        clog("GitHub", "⏹️ 已停止 GitHub 公開站獨立定時推播（不影響本機增量掃描與 Webhook）", "warn")
 
 
 class CloudConfigRequest(BaseModel):
@@ -1640,8 +1777,15 @@ class CloudConfigRequest(BaseModel):
     clear_token: bool = False
     auto_publish_on_watch: bool = False
     auto_publish_on_full_crawl: bool = False
+    auto_publish_schedule_enabled: bool = False
+    publish_interval_minutes: int = 60
     push_even_if_unchanged: bool = False
     merge_with_remote: bool = True
+
+
+class CloudScheduleRequest(BaseModel):
+    publish_interval_minutes: int = 60
+    run_immediately: bool = False
 
 
 class CloudPublishRequest(BaseModel):
@@ -1655,16 +1799,59 @@ class CloudPublishRequest(BaseModel):
 
 @app.get("/api/cloud/config")
 async def api_cloud_get_config() -> Dict[str, Any]:
-    """讀取本機永久資料夾 (AppData / Application Support) 內的 GitHub 同步推播設定。"""
+    """讀取本機永久資料夾 (AppData / Application Support) 內的 GitHub 同步推播設定與獨立定時排程狀態。"""
     cfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
-    return {"ok": True, "config": public_cloud_config(cfg, USER_DATA_DIR)}
+    return {
+        "ok": True,
+        "config": public_cloud_config(cfg, USER_DATA_DIR),
+        "scheduler": _cloud_scheduler_public_state(),
+    }
 
 
 @app.post("/api/cloud/config")
 async def api_cloud_save_config(req: CloudConfigRequest) -> Dict[str, Any]:
-    """儲存本機 GitHub 同步推播設定至系統使用者資料夾（跨版本升級免重填）。"""
+    """儲存本機 GitHub 同步推播設定至系統使用者資料夾，並自動同步啟停獨立定時推播排程。"""
     cfg = save_cloud_config(req.model_dump(), USER_DATA_DIR / "cloud_sync.json")
-    return {"ok": True, "config": public_cloud_config(cfg, USER_DATA_DIR)}
+    if cfg.get("auto_publish_schedule_enabled") and cfg.get("repo") and cfg.get("token"):
+        await _start_cloud_scheduler(int(cfg.get("publish_interval_minutes") or 60), run_immediately=False)
+    else:
+        await _stop_cloud_scheduler(persist_disable=False)
+    return {
+        "ok": True,
+        "config": public_cloud_config(cfg, USER_DATA_DIR),
+        "scheduler": _cloud_scheduler_public_state(),
+    }
+
+
+@app.post("/api/cloud/schedule/start")
+async def api_cloud_schedule_start(req: CloudScheduleRequest) -> Dict[str, Any]:
+    """立即啟動（或更新間隔）GitHub 公開站獨立定時推播排程（與本機 Webhook 完全獨立）。"""
+    interval_min = max(5, min(int(req.publish_interval_minutes or 60), 1440))
+    cfg = save_cloud_config(
+        {"auto_publish_schedule_enabled": True, "publish_interval_minutes": interval_min},
+        USER_DATA_DIR / "cloud_sync.json",
+    )
+    if not cfg.get("repo") or not cfg.get("token"):
+        save_cloud_config({"auto_publish_schedule_enabled": False}, USER_DATA_DIR / "cloud_sync.json")
+        raise HTTPException(status_code=400, detail="請先填入並儲存 GitHub 倉庫與 Token 金鑰，再啟動定時推播。")
+    await _start_cloud_scheduler(interval_min, run_immediately=req.run_immediately)
+    return {
+        "ok": True,
+        "config": public_cloud_config(cfg, USER_DATA_DIR),
+        "scheduler": _cloud_scheduler_public_state(),
+    }
+
+
+@app.post("/api/cloud/schedule/stop")
+async def api_cloud_schedule_stop() -> Dict[str, Any]:
+    """停止 GitHub 公開站獨立定時推播排程（不影響本機增量監視與 Webhook）。"""
+    await _stop_cloud_scheduler(persist_disable=True)
+    cfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+    return {
+        "ok": True,
+        "config": public_cloud_config(cfg, USER_DATA_DIR),
+        "scheduler": _cloud_scheduler_public_state(),
+    }
 
 
 @app.post("/api/cloud/export")
@@ -1693,14 +1880,10 @@ async def api_cloud_publish(req: CloudPublishRequest) -> Dict[str, Any]:
     override = {k: v for k, v in req.model_dump().items() if k in ("repo", "branch", "prefix", "token") and str(v or "").strip()}
     if override:
         save_cloud_config(override, USER_DATA_DIR / "cloud_sync.json")
-    ok, msg, details = await publish_announcements_to_github(
-        [a.to_dict() for a in RAW_POOL],
+    ok, msg, details = await _run_serialized_cloud_publish(
         update_note=req.update_note.strip() or f"本機手動即時推播（共 {len(RAW_POOL)} 筆公告）",
         updated_by="local-manual",
         cfg_override=override or None,
-        config_path=USER_DATA_DIR / "cloud_sync.json",
-        data_dir=APP_DIR / "data",
-        out_dir=APP_DIR / "cloud_site" / "data",
         force_push=req.force_push,
     )
     if not ok:
@@ -1713,6 +1896,7 @@ async def api_cloud_publish(req: CloudPublishRequest) -> Dict[str, Any]:
         "meta": details.get("meta", {}),
         "dedup_stats": details.get("dedup_stats", {}),
         "config": public_cloud_config(load_cloud_config(USER_DATA_DIR / "cloud_sync.json"), USER_DATA_DIR),
+        "scheduler": _cloud_scheduler_public_state(),
     }
 
 
@@ -1730,6 +1914,10 @@ async def _on_startup_quiet_windows_loop() -> None:
 
     silence_windows_proactor_errors()
     install_quiet_loop_handler()
+    # 若本機 AppData 已啟用 GitHub 獨立定時推播且已存金鑰，啟動時自動恢復排程
+    ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
+    if ccfg.get("auto_publish_schedule_enabled") and ccfg.get("repo") and ccfg.get("token"):
+        await _start_cloud_scheduler(int(ccfg.get("publish_interval_minutes") or 60), run_immediately=False)
 
 
 def main() -> None:
@@ -1749,6 +1937,11 @@ def main() -> None:
     url = f"http://{args.host}:{args.port}"
     ccfg = load_cloud_config(USER_DATA_DIR / "cloud_sync.json")
     wh_url = str(TRACKER.tracker_config.get("webhook_url") or "").strip()
+    gh_sched_lbl = (
+        f"開(每 {ccfg.get('publish_interval_minutes', 60)} 分)"
+        if ccfg.get("auto_publish_schedule_enabled")
+        else "關"
+    )
     print(f"\n=======================================================", flush=True)
     print(f"  全台灣公私立教師甄選搜尋器 Web GUI {APP_VERSION_TAG} 已啟動", flush=True)
     print(f"  本機主介面：{url}", flush=True)
@@ -1760,7 +1953,7 @@ def main() -> None:
     print(f"  🔔 Webhook：{mask_url_secret(wh_url) if wh_url else '未設定'}", flush=True)
     print(
         f"  ☁️ GitHub 推播：{ccfg.get('repo') or '未設定'}（金鑰：{'已儲存' if ccfg.get('token') else '未設定'}｜"
-        f"增量自動推：{'開' if ccfg.get('auto_publish_on_watch') else '關'}｜"
+        f"獨立定時推：{gh_sched_lbl}｜增量自動推：{'開' if ccfg.get('auto_publish_on_watch') else '關'}｜"
         f"全爬自動推：{'開' if ccfg.get('auto_publish_on_full_crawl') else '關'}）",
         flush=True,
     )

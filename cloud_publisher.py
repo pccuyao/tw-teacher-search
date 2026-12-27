@@ -45,6 +45,8 @@ DEFAULT_CLOUD_CONFIG: Dict[str, Any] = {
     "token": "",
     "auto_publish_on_watch": False,       # 定時增量監視有新變動時自動推送至 GitHub
     "auto_publish_on_full_crawl": False,  # 全面爬取完成時自動推送至 GitHub
+    "auto_publish_schedule_enabled": False,  # 啟用「獨立定時」自動推送至 GitHub（與本機 Webhook / 增量掃描各自計時）
+    "publish_interval_minutes": 60,       # GitHub 獨立定時推播間隔（分鐘，5~1440）
     "push_even_if_unchanged": False,      # 若為 True，即使本輪無新變動也更新線上時間戳
     "merge_with_remote": True,            # 推送前先驗證並合併線上獨有資料＋嚴格去重（防止多機／跨版重複）
     "last_push_at": "",
@@ -64,6 +66,8 @@ _USER_CONFIG_KEYS = {
     "clear_token",
     "auto_publish_on_watch",
     "auto_publish_on_full_crawl",
+    "auto_publish_schedule_enabled",
+    "publish_interval_minutes",
     "push_even_if_unchanged",
     "merge_with_remote",
 }
@@ -87,6 +91,10 @@ def load_cloud_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
                 cfg.update(raw)
         except Exception:
             pass
+    try:
+        cfg["publish_interval_minutes"] = max(5, min(int(cfg.get("publish_interval_minutes") or 60), 1440))
+    except Exception:
+        cfg["publish_interval_minutes"] = 60
     return cfg
 
 
@@ -101,6 +109,7 @@ def save_cloud_config(updates: Dict[str, Any], config_path: Optional[Path] = Non
         cfg[k] = v
     if updates.get("clear_token"):
         cfg["token"] = ""
+        cfg["auto_publish_schedule_enabled"] = False
     cfg["repo"] = (
         str(cfg.get("repo") or "")
         .strip()
@@ -111,15 +120,24 @@ def save_cloud_config(updates: Dict[str, Any], config_path: Optional[Path] = Non
     )
     cfg["branch"] = str(cfg.get("branch") or "main").strip() or "main"
     cfg["prefix"] = str(cfg.get("prefix") or "cloud_site/data").strip().strip("/") or "cloud_site/data"
+    try:
+        cfg["publish_interval_minutes"] = max(5, min(int(cfg.get("publish_interval_minutes") or 60), 1440))
+    except Exception:
+        cfg["publish_interval_minutes"] = 60
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     _chmod_owner_only(path)
     if any(k in _USER_CONFIG_KEYS for k in updates.keys()):
         tok_state = "已儲存金鑰" if str(cfg.get("token") or "").strip() else "未設定金鑰"
+        sched_lbl = (
+            f"開(每{cfg['publish_interval_minutes']}分)"
+            if cfg.get("auto_publish_schedule_enabled")
+            else "關"
+        )
         clog(
             "GitHub",
             f"💾 已更新本機永久推播設定（repo={cfg['repo']}@{cfg['branch']}｜{tok_state}｜"
-            f"增量自動推={'開' if cfg.get('auto_publish_on_watch') else '關'}｜"
+            f"獨立定時推={sched_lbl}｜增量自動推={'開' if cfg.get('auto_publish_on_watch') else '關'}｜"
             f"全爬自動推={'開' if cfg.get('auto_publish_on_full_crawl') else '關'}｜"
             f"雙向去重={'開' if cfg.get('merge_with_remote', True) else '關'}）",
             "ok",

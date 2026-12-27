@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.8</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.9</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -18,11 +18,12 @@
       }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; line-height: 1.5; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    body { margin: 0; font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; line-height: 1.5; -webkit-text-size-adjust: 100%; }
     .wrap { max-width: 1240px; margin: 0 auto; padding: 18px; }
     header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
     h1 { margin: 0; font-size: 1.32rem; }
-    .badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+    .badge, .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
     .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
     .tab-btn { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 9px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 700; }
     .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
@@ -36,7 +37,7 @@
     .chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }
     .chip-arts { border-color: var(--arts); color: var(--arts); }
     .chip-arts.on { background: var(--arts); color: #fff; border-color: var(--arts); }
-    input[type="text"], input[type="number"], input[type="date"], select {
+    input[type="text"], input[type="password"], input[type="number"], input[type="date"], select {
       width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--sub); color: var(--fg); font-size: 13px;
     }
@@ -53,7 +54,7 @@
     .bar-bg { height: 10px; background: var(--border); border-radius: 999px; overflow: hidden; margin: 8px 0; }
     .bar-fill { height: 100%; background: var(--primary); width: 0%; transition: width 0.3s ease; }
     .bar-fill-arts { height: 100%; background: var(--arts); width: 0%; transition: width 0.3s ease; }
-    .table-wrap { overflow-x: auto; max-height: 62vh; overflow-y: auto; }
+    .table-wrap { overflow-x: auto; max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
     th { font-size: 12px; color: var(--muted); background: var(--sub); position: sticky; top: 0; }
@@ -82,27 +83,52 @@
     .health-item { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
     .health-num { font-size: 17px; font-weight: 800; color: var(--primary); }
     .health-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid var(--arts); padding: 5px 8px; margin-top: 5px; border-radius: 4px; }
+    .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid var(--arts); padding: 5px 8px; margin-top: 5px; border-radius: 4px; word-break: break-word; }
     .att-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
     .att-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .att-pill:hover { border-color: var(--arts); color: var(--arts); text-decoration: none; }
     .portal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 8px; }
     .portal-box { background: var(--sub); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+    .sched-box { background: var(--sub); border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; margin-top: 10px; }
     .hidden { display: none; }
     .ok { color: var(--ok); font-weight: 700; }
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
+
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.9） ---------- */
+    @media (max-width: 768px) {
+      .wrap { padding: 10px 10px 26px; }
+      header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
+      h1 { font-size: 1.08rem; line-height: 1.35; }
+      .health-bar { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .health-item { padding: 8px 10px; }
+      .health-num { font-size: 15px; }
+      .tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; padding-bottom: 4px; gap: 6px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+      .tabs::-webkit-scrollbar { display: none; }
+      .tab-btn { flex-shrink: 0; padding: 8px 12px; font-size: 12.5px; min-height: 38px; }
+      .card, .pdf-card { padding: 12px; border-radius: 10px; margin-bottom: 10px; }
+      .grid { grid-template-columns: 1fr; gap: 10px; }
+      input[type="text"], input[type="password"], input[type="number"], input[type="date"], select { font-size: 16px; min-height: 40px; }
+      .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
+      .chip { padding: 6px 11px; font-size: 12.5px; }
+      .actions { gap: 8px; }
+      .att-pill { max-width: 100%; white-space: normal; word-break: break-word; padding: 4px 8px; }
+      .table-wrap { max-height: none; overflow-x: auto; }
+      table { font-size: 12.5px; }
+      th, td { padding: 7px 6px; }
+    }
   </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.8</h1>
-      <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描（HTTP 304＋頁面指紋略過未變動校網）與定時自動追蹤</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.9</h1>
+      <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描與定時追蹤（本機 Webhook 與 GitHub 推播獨立定時）</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <span class="badge" id="trackerTopBadge" style="cursor:pointer;" onclick="switchTab('tracker')" title="點擊切換至增量掃描與定時追蹤">⏱️ 定時追蹤：待命</span>
+      <span class="badge" id="cloudSchedTopBadge" style="cursor:pointer;" onclick="switchTab('tracker')" title="點擊設定 GitHub 獨立定時推播">☁️ GitHub定時：未啟用</span>
       <span class="badge" id="topBadge">載入中...</span>
     </div>
   </header>
@@ -689,9 +715,39 @@
           <input type="text" id="clNote" placeholder="例：本機台灣 IP 即時同步最新 115-2 缺額" />
         </div>
       </div>
+      <div class="sched-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <strong style="font-size:13px;">⏰ GitHub 公開站獨立定時推播排程（與本機增量掃描／Webhook 完全獨立計時）</strong>
+          <span class="pill" id="clSchedBadge" style="font-size:11.5px;">⚪ 定時推播：未啟用</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+            <input type="checkbox" id="clAutoSched" /> <strong>啟用獨立定時自動推播</strong>
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:12px;color:var(--muted);">每</span>
+            <input type="number" id="clIntervalMin" value="60" min="5" max="1440" style="width:88px;padding:5px 8px;" />
+            <span style="font-size:12px;color:var(--muted);">分鐘推送一次（5～1440 分）</span>
+          </div>
+          <div class="chips">
+            <span class="chip" onclick="setCloudInterval(10)">10 分</span>
+            <span class="chip" onclick="setCloudInterval(15)">15 分</span>
+            <span class="chip" onclick="setCloudInterval(30)">30 分</span>
+            <span class="chip" onclick="setCloudInterval(60)">60 分</span>
+            <span class="chip" onclick="setCloudInterval(120)">2 小時</span>
+            <span class="chip" onclick="setCloudInterval(360)">6 小時</span>
+          </div>
+          <button class="btn btn-ok" id="clSchedStartBtn" onclick="cloudScheduleStart()">▶️ 啟動定時推播</button>
+          <button class="btn btn-danger" id="clSchedStopBtn" onclick="cloudScheduleStop()" disabled>⏹️ 停止定時推播</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:6px;">
+          說明：時間到會自動執行「線上／線下嚴格去重＋雜湊比對」，若無新變動則自動略過冗餘 Commit；此設定會永久保存於 AppData，下次重開程式會自動恢復定時！
+        </div>
+      </div>
+
       <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-          <input type="checkbox" id="clAutoWatch" /> ⚡ <strong>定時／手動增量監視有新變動時，自動推送最新資料至 GitHub 公開站</strong>
+          <input type="checkbox" id="clAutoWatch" /> ⚡ <strong>每次增量監視偵測到新變動時，立即順便推送至 GitHub</strong>
         </label>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
           <input type="checkbox" id="clAutoFull" /> 🌐 全面爬取完成時自動推送至 GitHub 公開站
@@ -700,11 +756,11 @@
           <input type="checkbox" id="clMergeRemote" checked /> 🛡️ <strong>推送前線上／線下嚴格去重與雜湊驗證（防止重複）</strong>
         </label>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--muted);">
-          <input type="checkbox" id="clPushUnchanged" /> 本輪無新變動時也強制更新線上時間戳
+          <input type="checkbox" id="clPushUnchanged" /> 資料無變動時也強制更新線上時間戳
         </label>
       </div>
       <div class="actions">
-        <button class="btn" style="background:var(--ok);color:#fff;border-color:var(--ok);" onclick="cloudSaveConfig()">💾 儲存自動推播設定</button>
+        <button class="btn" style="background:var(--ok);color:#fff;border-color:var(--ok);" onclick="cloudSaveConfig()">💾 儲存推播與定時設定</button>
         <button class="btn btn-primary" id="clPublishBtn" onclick="cloudPublishNow()">☁️ 立即推送最新資料至 GitHub</button>
         <button class="btn" onclick="cloudExportLocal()">📦 僅匯出本機 cloud_site/data</button>
         <button class="btn" onclick="cloudClearToken()">🚪 清除已存金鑰</button>
@@ -1739,13 +1795,71 @@ async function loadTrackerHistory() {
   </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">尚未建立個別校網指紋（執行一次全面爬取或增量掃描後，系統將自動記憶各校有效公告端點與 ETag／指紋）。</td></tr>';
 }
 
-// ---------- 本機（AppData 永久儲存）→ GitHub 純靜態網站自動推播 (v5.7) ----------
-function applyCloudConfigUI(c) {
+// ---------- 本機（AppData 永久儲存）→ GitHub 純靜態網站 獨立定時自動推播 (v5.9) ----------
+let _cloudSchedState = null;
+let _cloudSchedPollTimer = null;
+
+function setCloudInterval(mins) {
+  document.getElementById('clIntervalMin').value = String(mins);
+  document.getElementById('clAutoSched').checked = true;
+}
+
+function _fmtCountdown(sec) {
+  if (sec === null || sec === undefined) return '';
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const pad = n => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+}
+
+function applyCloudSchedulerUI(sch) {
+  _cloudSchedState = sch || null;
+  const badge = document.getElementById('clSchedBadge');
+  const topBadge = document.getElementById('cloudSchedTopBadge');
+  const startBtn = document.getElementById('clSchedStartBtn');
+  const stopBtn = document.getElementById('clSchedStopBtn');
+  if (!sch || !sch.enabled) {
+    badge.textContent = '⚪ 定時推播：未啟用';
+    badge.style.borderColor = '';
+    badge.style.color = '';
+    if (topBadge) {
+      topBadge.textContent = '☁️ GitHub定時：未啟用';
+      topBadge.style.borderColor = '';
+      topBadge.style.color = '';
+    }
+    if (startBtn) startBtn.textContent = '▶️ 啟動定時推播';
+    if (stopBtn) stopBtn.disabled = true;
+    return;
+  }
+  const cd = sch.is_pushing
+    ? '推送中...'
+    : (sch.next_push_at ? `下次 ${sch.next_push_at}（${_fmtCountdown(sch.next_push_in_sec)}）` : `每 ${sch.interval_minutes} 分`);
+  badge.textContent = `🟢 定時推播中｜每 ${sch.interval_minutes} 分｜${cd}`;
+  badge.style.borderColor = 'var(--ok)';
+  badge.style.color = 'var(--ok)';
+  if (topBadge) {
+    topBadge.textContent = sch.is_pushing
+      ? '☁️ GitHub：推送中...'
+      : `☁️ GitHub定時：每${sch.interval_minutes}分 (${_fmtCountdown(sch.next_push_in_sec) || '排程中'})`;
+    topBadge.style.borderColor = 'var(--ok)';
+    topBadge.style.color = 'var(--ok)';
+  }
+  if (startBtn) startBtn.textContent = '🔄 套用新間隔';
+  if (stopBtn) stopBtn.disabled = false;
+}
+
+function applyCloudConfigUI(c, sch) {
   if (!c) return;
   if (c.repo) document.getElementById('clRepo').value = c.repo;
   if (c.branch) document.getElementById('clBranch').value = c.branch;
   document.getElementById('clAutoWatch').checked = !!c.auto_publish_on_watch;
   document.getElementById('clAutoFull').checked = !!c.auto_publish_on_full_crawl;
+  document.getElementById('clAutoSched').checked = !!c.auto_publish_schedule_enabled;
+  if (c.publish_interval_minutes) {
+    document.getElementById('clIntervalMin').value = String(c.publish_interval_minutes);
+  }
   document.getElementById('clPushUnchanged').checked = !!c.push_even_if_unchanged;
   document.getElementById('clMergeRemote').checked = c.merge_with_remote !== false;
   if (c.user_data_dir) {
@@ -1768,14 +1882,26 @@ function applyCloudConfigUI(c) {
     document.getElementById('clStatusMsg').textContent =
       `${c.last_push_ok ? '✅' : '⚠️'} 上次推播（${c.last_push_at}）：${c.last_push_msg}`;
   }
+  if (sch !== undefined) applyCloudSchedulerUI(sch);
 }
 
-async function loadCloudPublishCfg() {
+async function loadCloudPublishCfg(silent) {
   try {
     const r = await fetch('/api/cloud/config');
     const d = await r.json();
-    if (r.ok && d.config) applyCloudConfigUI(d.config);
+    if (r.ok && d.config) {
+      if (silent) {
+        applyCloudSchedulerUI(d.scheduler);
+      } else {
+        applyCloudConfigUI(d.config, d.scheduler);
+      }
+    }
   } catch (_) {}
+}
+
+function _getIntervalMinutesInput() {
+  const raw = parseInt(document.getElementById('clIntervalMin').value || '60', 10);
+  return Math.max(5, Math.min(isNaN(raw) ? 60 : raw, 1440));
 }
 
 async function cloudSaveConfig() {
@@ -1789,6 +1915,8 @@ async function cloudSaveConfig() {
       token: document.getElementById('clToken').value.trim(),
       auto_publish_on_watch: document.getElementById('clAutoWatch').checked,
       auto_publish_on_full_crawl: document.getElementById('clAutoFull').checked,
+      auto_publish_schedule_enabled: document.getElementById('clAutoSched').checked,
+      publish_interval_minutes: _getIntervalMinutesInput(),
       push_even_if_unchanged: document.getElementById('clPushUnchanged').checked,
       merge_with_remote: document.getElementById('clMergeRemote').checked,
     };
@@ -1800,10 +1928,52 @@ async function cloudSaveConfig() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || '儲存失敗');
     document.getElementById('clToken').value = '';
-    applyCloudConfigUI(d.config);
+    applyCloudConfigUI(d.config, d.scheduler);
+    const schedNote = d.scheduler && d.scheduler.enabled
+      ? `（獨立定時推播已啟動：每 ${d.scheduler.interval_minutes} 分鐘）`
+      : '';
     msg.textContent = d.config.has_token
-      ? '✅ 設定已永久儲存於本機系統資料夾（日後升級新版免重填；Webhook 獨立運作）'
+      ? `✅ 設定已永久儲存於本機系統資料夾${schedNote}（Webhook 獨立運作）`
       : '✅ 設定已儲存（提醒：尚未填入 GitHub Token，暫無法推送至線上）';
+  } catch (e) {
+    msg.textContent = '❌ ' + e.message;
+  }
+}
+
+async function cloudScheduleStart() {
+  const msg = document.getElementById('clStatusMsg');
+  const mins = _getIntervalMinutesInput();
+  document.getElementById('clIntervalMin').value = String(mins);
+  document.getElementById('clAutoSched').checked = true;
+  msg.textContent = `⏳ 正在啟動 GitHub 獨立定時推播（每 ${mins} 分鐘）...`;
+  try {
+    // 若使用者有剛貼上的 Token 或修改了倉庫，先一併保存
+    const tok = document.getElementById('clToken').value.trim();
+    if (tok) {
+      await cloudSaveConfig();
+    }
+    const r = await fetch('/api/cloud/schedule/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ publish_interval_minutes: mins, run_immediately: false }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || '啟動失敗');
+    applyCloudConfigUI(d.config, d.scheduler);
+    msg.textContent = `✅ GitHub 獨立定時推播已啟動（每 ${mins} 分鐘｜下次 ${d.scheduler.next_push_at || ''}｜與本機 Webhook 完全獨立）`;
+  } catch (e) {
+    msg.textContent = '❌ ' + e.message;
+  }
+}
+
+async function cloudScheduleStop() {
+  const msg = document.getElementById('clStatusMsg');
+  try {
+    const r = await fetch('/api/cloud/schedule/stop', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || '停止失敗');
+    applyCloudConfigUI(d.config, d.scheduler);
+    msg.textContent = '⏹️ 已停止 GitHub 獨立定時推播（本機增量監視與 Webhook 仍照常運作）。';
   } catch (e) {
     msg.textContent = '❌ ' + e.message;
   }
@@ -1821,12 +1991,13 @@ async function cloudClearToken() {
         clear_token: true,
         auto_publish_on_watch: false,
         auto_publish_on_full_crawl: false,
+        auto_publish_schedule_enabled: false,
       }),
     });
     const d = await r.json();
-    if (r.ok && d.config) applyCloudConfigUI(d.config);
+    if (r.ok && d.config) applyCloudConfigUI(d.config, d.scheduler);
     document.getElementById('clToken').value = '';
-    msg.textContent = '🚪 已清除本機儲存的 GitHub 金鑰並關閉自動推送。';
+    msg.textContent = '🚪 已清除本機儲存的 GitHub 金鑰並關閉自動／定時推送。';
   } catch (e) {
     msg.textContent = '❌ ' + e.message;
   }
@@ -1864,7 +2035,7 @@ async function cloudPublishNow() {
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || '推送失敗');
     document.getElementById('clToken').value = '';
-    if (d.config) applyCloudConfigUI(d.config);
+    if (d.config) applyCloudConfigUI(d.config, d.scheduler);
     msg.textContent = d.skipped_identical
       ? `✅ ${d.message}`
       : `✅ ${d.message}（約 30 秒線上靜態站更新，重整網頁即可見）`;
@@ -1875,7 +2046,20 @@ async function cloudPublishNow() {
   }
 }
 
-loadCloudPublishCfg();
+// 每秒本地遞減顯示 GitHub 定時倒數，每 15 秒向後端同步最新狀態
+setInterval(() => {
+  if (_cloudSchedState && _cloudSchedState.enabled && !_cloudSchedState.is_pushing && _cloudSchedState.next_push_in_sec > 0) {
+    _cloudSchedState.next_push_in_sec -= 1;
+    applyCloudSchedulerUI(_cloudSchedState);
+  }
+}, 1000);
+_cloudSchedPollTimer = setInterval(() => {
+  if (_cloudSchedState && (_cloudSchedState.enabled || _cloudSchedState.is_pushing)) {
+    loadCloudPublishCfg(true);
+  }
+}, 15000);
+
+loadCloudPublishCfg(false);
 initStats();
 </script>
 </body>

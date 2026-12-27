@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-APP_VERSION = "5.8.0"
-APP_VERSION_TAG = "v5.8"
+APP_VERSION = "5.9.0"
+APP_VERSION_TAG = "v5.9"
 BUILD_DATE = "2026-12-27"

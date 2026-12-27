@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.8）</title>
+  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.9）</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -18,18 +18,21 @@
       }
     }
     * { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: hidden; }
     body {
       margin: 0; background: var(--bg); color: var(--fg);
       font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
-      font-size: 14px; line-height: 1.5;
+      font-size: 14px; line-height: 1.5; -webkit-text-size-adjust: 100%;
     }
     .wrap { max-width: 1240px; margin: 0 auto; padding: 16px; }
     header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
     h1 { margin: 0; font-size: 1.28rem; }
     .sub-info { font-size: 12px; color: var(--muted); margin-top: 3px; }
     .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
-    .tabs { display: flex; gap: 8px; overflow-x: auto; white-space: nowrap; margin-bottom: 14px; padding-bottom: 2px; }
+    .tabs { display: flex; gap: 8px; overflow-x: auto; white-space: nowrap; margin-bottom: 14px; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
     .tab-btn {
+      flex-shrink: 0;
       padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--card); color: var(--muted); font-size: 13px; font-weight: 700; cursor: pointer;
     }
@@ -61,7 +64,7 @@
     .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
     .btn-primary:hover { background: var(--primary-h); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .table-wrap { overflow-x: auto; }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
     th { font-size: 12px; color: var(--muted); background: var(--sub); position: sticky; top: 0; }
@@ -73,6 +76,7 @@
     .tag-exact { border-color: var(--ok); color: var(--ok); }
     .tag-res { border-color: var(--warn); color: var(--warn); }
     .hidden { display: none !important; }
+    .mobile-only { display: none; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
     .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
     .kpi .k-label { font-size: 12px; color: var(--muted); }
@@ -96,7 +100,7 @@
       .tag-multi { background: #4c1d95; color: #ddd6fe; }
       .tag-archive { background: #334155; color: #cbd5e1; }
     }
-    .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid #9333ea; padding: 4px 8px; margin-top: 4px; border-radius: 4px; }
+    .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid #9333ea; padding: 4px 8px; margin-top: 4px; border-radius: 4px; word-break: break-word; }
     .att-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
     .att-pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--sub); color: var(--fg); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .att-pill:hover { border-color: #9333ea; color: #9333ea; text-decoration: none; }
@@ -118,13 +122,67 @@
       background: linear-gradient(90deg, #0284c7, #10b981);
       transition: width 0.18s ease-out;
     }
+
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.9） ---------- */
+    @media (max-width: 768px) {
+      .wrap { padding: 10px 10px 28px; }
+      header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
+      header > div:last-child { width: 100%; }
+      h1 { font-size: 1.06rem; line-height: 1.35; }
+      .sub-info { font-size: 11.5px; line-height: 1.45; }
+      .pill { font-size: 11.5px; padding: 4px 9px; }
+      .tabs { gap: 6px; margin-bottom: 10px; padding-bottom: 4px; }
+      .tab-btn { padding: 8px 12px; font-size: 12.5px; min-height: 38px; }
+      .card, .pdf-card { padding: 12px; border-radius: 10px; margin-bottom: 10px; }
+      .grid { grid-template-columns: 1fr; gap: 10px; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .kpi { padding: 10px; }
+      .kpi .k-val { font-size: 1.12rem; }
+      .portal-grid { grid-template-columns: 1fr; gap: 8px; }
+      input[type="text"], input[type="date"], select { font-size: 16px; min-height: 40px; }
+      .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
+      .chip { padding: 6px 11px; font-size: 12.5px; }
+      .qbtn { padding: 5px 9px; font-size: 12.5px; }
+      .actions { flex-direction: column; align-items: stretch; gap: 8px; }
+      .actions > div { width: 100%; }
+      #allQuickKw, #allDateRange, #allSortBy, #resSortBy, #resBatchSize, #pdfOfflineInput {
+        width: 100% !important; min-width: 0 !important; flex: 1 1 100% !important;
+      }
+      #dateFrom, #dateTo { width: calc(50% - 14px) !important; flex: 1 1 120px; }
+      .att-pill { max-width: 100%; white-space: normal; word-break: break-word; padding: 5px 9px; }
+      .mobile-only { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+      .mobile-filter-collapsed { display: none !important; }
+
+      /* 將寬版 5~6 欄公告／學校列表表格於手機上自動轉為直式卡片，零橫向捲動；保留統計矩陣表橫向捲動 */
+      .table-card-wrap { background: transparent !important; border: none !important; overflow: visible !important; }
+      .table-card-wrap .table-wrap { overflow-x: visible; }
+      table.card-table, table.card-table thead, table.card-table tbody, table.card-table tr, table.card-table td { display: block; width: 100%; }
+      table.card-table thead { display: none; }
+      table.card-table tbody tr {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        margin: 0 0 10px 0;
+        padding: 10px 12px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+      }
+      table.card-table tbody tr:hover td { background: transparent; }
+      table.card-table tbody td { border: none; padding: 2px 0; font-size: 13.5px; word-break: break-word; }
+      table.card-table tbody td:first-child { font-size: 11px; color: var(--muted); padding-bottom: 2px; }
+      table.card-table tbody td:nth-child(2), table.card-table tbody td:nth-child(3) {
+        display: inline-block; width: auto; margin-right: 8px; vertical-align: baseline;
+      }
+      table.card-table tbody td:nth-child(5) { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); font-size: 14px; }
+      table.card-table tbody td:nth-child(6) { font-size: 11px; color: var(--muted); text-align: right; margin-top: 4px; }
+      table.card-table tbody td[colspan] { display: block !important; width: 100% !important; text-align: center !important; padding: 18px 8px !important; }
+    }
   </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.8）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.9）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -178,9 +236,9 @@
         </div>
       </div>
     </div>
-    <div class="card" style="padding:0;overflow:hidden;">
+    <div class="card table-card-wrap" style="padding:0;overflow:hidden;">
       <div class="table-wrap">
-        <table>
+        <table class="card-table">
           <thead>
             <tr>
               <th style="width:46px">#</th>
@@ -199,6 +257,11 @@
   <!-- TAB 1: RECRUITMENT SEARCH -->
   <section id="tab-search" class="hidden">
     <div class="card">
+      <div class="mobile-only" style="width:100%;justify-content:space-between;margin-bottom:8px;">
+        <strong style="font-size:13px;">🔍 篩選條件設定</strong>
+        <button class="btn" id="mobileFilterToggleBtn" onclick="toggleMobileFilters()" style="padding:5px 10px;min-height:34px;font-size:12px;">🔼 收合條件</button>
+      </div>
+      <div id="searchFilterBody">
       <div class="grid">
         <div>
           <label class="ft">1. 學校級別（可多選，全不選＝全部）</label>
@@ -320,6 +383,7 @@
           <button class="btn hidden" id="btnClearPdfOffline" onclick="clearPdfOfflineSearch()">✖ 結束 PDF 檢索</button>
         </div>
       </div>
+      </div>
 
       <div class="actions">
         <div id="resMeta" style="font-size:13px;font-weight:700;">準備中...</div>
@@ -337,9 +401,9 @@
       </div>
     </div>
 
-    <div class="card" style="padding:0;overflow:hidden;">
+    <div class="card table-card-wrap" style="padding:0;overflow:hidden;">
       <div class="table-wrap">
-        <table>
+        <table class="card-table">
           <thead>
             <tr>
               <th style="width:46px">#</th>
@@ -402,9 +466,9 @@
       </div>
     </div>
 
-    <div class="card" style="padding:0;overflow:hidden;">
+    <div class="card table-card-wrap" style="padding:0;overflow:hidden;">
       <div class="table-wrap">
-        <table>
+        <table class="card-table">
           <thead>
             <tr>
               <th style="width:76px">代碼</th>
@@ -1313,6 +1377,14 @@ async function loadCloudData(isReload = false) {
   runSearch(0);
   setLoadProgress(100, `✅ 載入完成！共 ${ALL_ANNS.length.toLocaleString()} 筆公告`, true);
   setTimeout(() => setLoadProgress(100, "", false), 350);
+}
+
+function toggleMobileFilters() {
+  const body = document.getElementById("searchFilterBody");
+  const btn = document.getElementById("mobileFilterToggleBtn");
+  if (!body || !btn) return;
+  const collapsed = body.classList.toggle("mobile-filter-collapsed");
+  btn.textContent = collapsed ? "🔽 展開篩選條件" : "🔼 收合條件";
 }
 
 loadCloudData().catch(err => {
