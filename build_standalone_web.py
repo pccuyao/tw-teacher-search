@@ -178,8 +178,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.16）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.16・十二年國教領域／群科按鈕＋手機響應式卡片排版）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.17）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.17・十二年國教領域／群科按鈕＋手機響應式卡片排版）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>
@@ -188,14 +188,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </header>
 
   <div class="tabs">
-    <button class="tab-btn active" id="tb-all" onclick="switchTab('all')">📋 1. 全部公告總覽（未篩選整組名單）</button>
-    <button class="tab-btn" id="tb-search" onclick="switchTab('search')">🔍 2. 條件篩選查詢（後置規則秒分）</button>
+    <button class="tab-btn active" id="tb-search" onclick="switchTab('search')">🔍 1. 條件篩選查詢（後置規則秒分）</button>
+    <button class="tab-btn" id="tb-all" onclick="switchTab('all')">📋 2. 全部公告總覽（未篩選整組名單）</button>
     <button class="tab-btn" id="tb-schools" onclick="switchTab('schools')">🏫 3. 全台 3,901 校官網名單 (list.txt)</button>
     <button class="tab-btn" id="tb-portals" onclick="switchTab('portals')">🌐 4. 官方入口網與統計</button>
   </div>
 
-  <!-- TAB 0: UNFILTERED FULL LIST -->
-  <section id="tab-all">
+  <!-- TAB 2: UNFILTERED FULL LIST -->
+  <section id="tab-all" class="hidden">
     <div class="card">
       <div class="actions" style="margin-top:0;padding-top:0;border-top:none;">
         <div id="allMeta" style="font-size:13px;font-weight:700;">載入整組未篩選名單中...</div>
@@ -216,7 +216,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <option value="date_asc">排序：公告日期 舊 → 新</option>
             <option value="city">排序：縣市／校名</option>
           </select>
-          <button class="btn btn-primary" onclick="switchTab('search')">🔍 套用條件篩選 ➡</button>
+          <button class="btn btn-primary" onclick="switchTab('search')">⬅ 🔍 返回條件篩選</button>
           <button class="btn" id="allPrev" onclick="pageAll(-1)">⬅ 上一頁</button>
           <span id="allPage" style="font-size:12px;color:var(--muted);"></span>
           <button class="btn" id="allNext" onclick="pageAll(1)">下一頁 ➡</button>
@@ -241,8 +241,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- TAB 1: RECRUITMENT SEARCH -->
-  <section id="tab-search" class="hidden">
+  <!-- TAB 1: RECRUITMENT SEARCH (DEFAULT ACTIVE) -->
+  <section id="tab-search">
     <div class="card">
       <div class="grid">
         <div>

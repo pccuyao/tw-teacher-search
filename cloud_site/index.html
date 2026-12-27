@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.16）</title>
+  <title>全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.17）</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -135,7 +135,7 @@
       transition: width 0.18s ease-out;
     }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.16） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.17） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 28px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -198,7 +198,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.16）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.17）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -217,14 +217,14 @@
   </div>
 
   <div class="tabs">
-    <button class="tab-btn active" id="tb-all" onclick="switchTab('all')">📋 1. 全部公告總覽（未篩選整組名單）</button>
-    <button class="tab-btn" id="tb-search" onclick="switchTab('search')">🔍 2. 條件篩選查詢（後置規則秒分）</button>
+    <button class="tab-btn active" id="tb-search" onclick="switchTab('search')">🔍 1. 條件篩選查詢（後置規則秒分）</button>
+    <button class="tab-btn" id="tb-all" onclick="switchTab('all')">📋 2. 全部公告總覽（未篩選整組名單）</button>
     <button class="tab-btn" id="tb-schools" onclick="switchTab('schools')">🏫 3. 全台 3,901 校官網名單 (list.txt)</button>
     <button class="tab-btn" id="tb-portals" onclick="switchTab('portals')">🌐 4. 官方入口網與統計</button>
   </div>
 
-  <!-- TAB 0: UNFILTERED FULL LIST -->
-  <section id="tab-all">
+  <!-- TAB 2: UNFILTERED FULL LIST -->
+  <section id="tab-all" class="hidden">
     <div class="card">
       <div class="actions" style="margin-top:0;padding-top:0;border-top:none;">
         <div id="allMeta" style="font-size:13px;font-weight:700;">載入整組未篩選名單中...</div>
@@ -245,7 +245,7 @@
             <option value="date_asc">排序：公告日期 舊 → 新</option>
             <option value="city">排序：縣市／校名</option>
           </select>
-          <button class="btn btn-primary" onclick="switchTab('search')">🔍 套用條件篩選 ➡</button>
+          <button class="btn btn-primary" onclick="switchTab('search')">⬅ 🔍 返回條件篩選</button>
           <button class="btn" id="allPrev" onclick="pageAll(-1)">⬅ 上一頁</button>
           <span id="allPage" style="font-size:12px;color:var(--muted);"></span>
           <button class="btn" id="allNext" onclick="pageAll(1)">下一頁 ➡</button>
@@ -270,8 +270,8 @@
     </div>
   </section>
 
-  <!-- TAB 1: RECRUITMENT SEARCH -->
-  <section id="tab-search" class="hidden">
+  <!-- TAB 1: RECRUITMENT SEARCH (DEFAULT ACTIVE) -->
+  <section id="tab-search">
     <div class="card">
       <div class="mobile-only" style="width:100%;justify-content:space-between;margin-bottom:8px;">
         <strong style="font-size:13px;">🔍 篩選條件設定</strong>
