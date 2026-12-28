@@ -4,17 +4,17 @@
   "schema_version": 2,
   "classifier_version": "2026.12.v5.15",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-28 10:45 (UTC+8)",
-  "updated_iso": "2026-12-28T10:45:02+08:00",
-  "updated_epoch": 1798425902,
-  "data_hash": "5f7575d5eea8ec18",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 11618 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-28 10:50 (UTC+8)",
+  "updated_iso": "2026-12-28T10:50:53+08:00",
+  "updated_epoch": 1798426253,
+  "data_hash": "32a7a6ba25b1fa24",
+  "update_note": "本機即時監視推播（新增 1 筆、更新 6 筆｜總計 11619 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 11618,
-  "active_announcements": 7234,
+  "total_announcements": 11619,
+  "active_announcements": 7235,
   "tier_counts": {
-    "active": 9122,
+    "active": 9123,
     "recent": 1063,
     "archive": 1433
   },
@@ -22,18 +22,28 @@
     "v5.11": 11568,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1472,
+  "sem_115_2_count": 1473,
   "schools_with_announcements": 1716,
   "covered_cities": 22,
-  "grade_a_count": 3969,
+  "grade_a_count": 3970,
   "grade_b_count": 6564,
   "grade_a_pct": 34.2,
   "dated_pct": 88.9,
   "body_pct": 40.6,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1387.1,
+  "announcements_gz_kb": 1387.2,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-28 10:50",
+      "app": "v5.15",
+      "schema": 2,
+      "cls": "2026.12.v5.15",
+      "total": 11619,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-28 10:45",
       "app": "v5.15",
@@ -123,16 +133,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-watch(scheduled)"
-    },
-    {
-      "at": "2026-12-28 09:24",
-      "app": "v5.15",
-      "schema": 2,
-      "cls": "2026.12.v5.15",
-      "total": 11607,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
     }
   ]
 }
