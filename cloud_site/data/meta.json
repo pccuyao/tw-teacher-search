@@ -4,17 +4,17 @@
   "schema_version": 2,
   "classifier_version": "2026.12.v5.15",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-28 15:34 (UTC+8)",
-  "updated_iso": "2026-12-28T15:34:08+08:00",
-  "updated_epoch": 1798443248,
-  "data_hash": "e011b8c7f0810e9d",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 11777 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-28 15:38 (UTC+8)",
+  "updated_iso": "2026-12-28T15:38:38+08:00",
+  "updated_epoch": 1798443518,
+  "data_hash": "cab6e53556e1da96",
+  "update_note": "本機即時監視推播（新增 12 筆、更新 9 筆｜總計 11789 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 11777,
-  "active_announcements": 7340,
+  "total_announcements": 11789,
+  "active_announcements": 7348,
   "tier_counts": {
-    "active": 9197,
+    "active": 9209,
     "recent": 1065,
     "archive": 1515
   },
@@ -22,18 +22,28 @@
     "v5.11": 11568,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1535,
-  "schools_with_announcements": 1727,
+  "sem_115_2_count": 1542,
+  "schools_with_announcements": 1728,
   "covered_cities": 22,
-  "grade_a_count": 4033,
+  "grade_a_count": 4045,
   "grade_b_count": 6658,
-  "grade_a_pct": 34.2,
+  "grade_a_pct": 34.3,
   "dated_pct": 89.0,
-  "body_pct": 40.6,
+  "body_pct": 40.7,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1414.2,
+  "announcements_gz_kb": 1417.7,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-28 15:38",
+      "app": "v5.15",
+      "schema": 2,
+      "cls": "2026.12.v5.15",
+      "total": 11789,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-28 15:34",
       "app": "v5.15",
@@ -123,16 +133,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-watch(scheduled)"
-    },
-    {
-      "at": "2026-12-28 14:13",
-      "app": "v5.15",
-      "schema": 2,
-      "cls": "2026.12.v5.15",
-      "total": 11748,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
     }
   ]
 }
