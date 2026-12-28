@@ -133,7 +133,7 @@ HARD_EXCLUDE_RE = re.compile(
     r"榮獲[^。]{0,20}(?:佳作|特優|優等|第一名|第二名|第三名|金牌|銀牌|銅牌)|"
     r"學生.*甄選|新生.*甄選|轉學.*簡章|社團.*甄選|獎學金|比賽|競賽|家長會|校慶|運動會|冬令營|夏令營|"
     r"校長(?:候用|甄選|遴選)|主任(?:候用|甄選)|候用校長|候用主任|"
-    r"商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|"
+    r"商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|商借公立[^。]{0,12}教師|"
     r"教學支援(?:工作)?人員[^。]{0,18}(?:認證|培訓|研習)|"
     r"本土語(?:言)?(?:教學支援)?(?:工作)?人員[^。]{0,18}(?:認證|培訓)|"
     r"(?:認證計畫|認證簡章|資格認證)(?:簡章)?|"
@@ -1290,6 +1290,7 @@ def reconcile_filled_vacancies(anns: List[Announcement]) -> Dict[str, int]:
             "admitted_subjs": admitted_subjs,
             "unfilled_subjs": unfilled_subjs,
             "is_full_close": is_full_close,
+            "body_admit": body_admit,
         })
 
     # 3. 逐一核對非放榜招考公告
@@ -1340,12 +1341,18 @@ def reconcile_filled_vacancies(anns: List[Announcement]) -> Dict[str, int]:
             elif v_round is None and not (v_subjs and r["admitted_subjs"]):
                 continue
 
-            # 若該放榜日之後還有同校、同次別／同科別的「無人報名／續招」事件，代表尚未招滿
+            # 若該放榜日之後（或未明列正取時之同日）還有同校、同次別／同科別的「無人報名／續招」事件，代表尚未招滿
             superseded_by_reopen = False
             if r["date"]:
                 for u in unfilled_evts:
-                    if not u["date"] or u["date"] <= r["date"]:
+                    if not u["date"]:
                         continue
+                    if r["body_admit"] or r["is_full_close"]:
+                        if u["date"] <= r["date"]:
+                            continue
+                    else:
+                        if u["date"] < r["date"]:
+                            continue
                     if not _sem_compatible(v_exact, v_years, u["exact"], u["years"]):
                         continue
                     if not _types_compatible(v.recruit_types, u["types"]):

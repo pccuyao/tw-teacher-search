@@ -1503,7 +1503,7 @@ function downloadListTxt() {
 }
 
 // v5.23 前端即時雜訊淨化與放榜交叉核對已招滿引擎
-const CLIENT_HARD_EXCLUDE_RE = /(?:商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|教學支援(?:工作)?人員[^。]{0,18}(?:認證|培訓|研習)|本土語(?:言)?(?:教學支援)?(?:工作)?人員[^。]{0,18}(?:認證|培訓)|(?:認證計畫|認證簡章|資格認證)(?:簡章)?|徵才管道宣導|教學檔案[^。]{0,12}甄選|性別平等教育議題融入教學教案|教案(?:設計|徵選|甄選|徵件|比賽|競賽|評選|徵集)|藝術才能班[^。]{0,30}(?:招生|鑑定|術科測驗))/;
+const CLIENT_HARD_EXCLUDE_RE = /(?:商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|商借公立[^。]{0,12}教師|教學支援(?:工作)?人員[^。]{0,18}(?:認證|培訓|研習)|本土語(?:言)?(?:教學支援)?(?:工作)?人員[^。]{0,18}(?:認證|培訓)|(?:認證計畫|認證簡章|資格認證)(?:簡章)?|徵才管道宣導|教學檔案[^。]{0,12}甄選|性別平等教育議題融入教學教案|教案(?:設計|徵選|甄選|徵件|比賽|競賽|評選|徵集)|藝術才能班[^。]{0,30}(?:招生|鑑定|術科測驗))/;
 const CLIENT_RESULT_EXTRA_RE = /(?:錄取名冊|錄取清冊|應考順序|應試順序|順序表|試場平面圖|考場平面圖|試場位置(?:圖)?|考場位置(?:圖)?|複試注意事項|成績查詢|成績公告|報名名冊|參加(?:甄選|甄試)?名冊)/;
 const CLIENT_ACTIVE_CONT_RE = /(?:暨(?:續辦|續招|辦理|公告第|第\s*[一二三四五六七八九十\d]+\s*[次階])|續辦第|續招|開放第.*報名|受理第.*報名|缺額公告|賡續辦理|下次招聘|繼續辦理.*(?:招考|甄選)|及第\s*[一二三四五六七八九十\d]+\s*次(?:招考|甄選)?(?:簡章|公告))/;
 const JS_ADMISSION_RESULT_RE = /(?:錄取名單|錄取名冊|錄取清冊|錄取公告|錄取人員|錄取結果|正備取名單|報到名單|正取(?:及|與)?備取(?:人員)?名單|甄選結果|甄試結果|招考結果|結果公告|放榜|榜單|足額錄取|停止後續(?:招考|甄選))/;
@@ -1652,7 +1652,7 @@ function reconcileFilledVacanciesJS(anns) {
       ann: a, title, url: a.url || "", dateStr: a.date || "", dtMs,
       exact: sy.exact, years: sy.years, types: a.types || [], round: rno,
       isKinder: !!a.is_kinder, isTsw: title.includes("教學支援"),
-      admSubjs, unfSubjs, isFullClose,
+      admSubjs, unfSubjs, isFullClose, bodyAdm,
     });
   }
 
@@ -1692,7 +1692,12 @@ function reconcileFilledVacanciesJS(anns) {
       let reopened = false;
       if (r.dtMs !== null) {
         for (const u of unfEvts) {
-          if (u.dtMs === null || u.dtMs <= r.dtMs) continue;
+          if (u.dtMs === null) continue;
+          if (r.bodyAdm || r.isFullClose) {
+            if (u.dtMs <= r.dtMs) continue;
+          } else {
+            if (u.dtMs < r.dtMs) continue;
+          }
           if (!semCompatJS(vsy.exact, vsy.years, u.exact, u.years)) continue;
           if (!typesCompatJS(v.types, u.types)) continue;
           if (vRound !== null && u.round !== null && vRound !== u.round) continue;
