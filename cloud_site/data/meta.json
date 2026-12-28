@@ -4,36 +4,46 @@
   "schema_version": 2,
   "classifier_version": "2026.12.v5.15",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-28 16:54 (UTC+8)",
-  "updated_iso": "2026-12-28T16:54:09+08:00",
-  "updated_epoch": 1798448049,
-  "data_hash": "260a9436495dbf4d",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 11831 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-28 17:01 (UTC+8)",
+  "updated_iso": "2026-12-28T17:01:12+08:00",
+  "updated_epoch": 1798448472,
+  "data_hash": "b55fc07d7a5134fc",
+  "update_note": "本機即時監視推播（新增 7 筆、更新 11 筆｜總計 11836 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 11831,
-  "active_announcements": 7384,
+  "total_announcements": 11836,
+  "active_announcements": 7387,
   "tier_counts": {
-    "active": 9248,
-    "recent": 1068,
+    "active": 9252,
+    "recent": 1069,
     "archive": 1515
   },
   "upgraded_from_versions": {
-    "v5.11": 11568,
+    "v5.11": 11567,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1573,
+  "sem_115_2_count": 1577,
   "schools_with_announcements": 1735,
   "covered_cities": 22,
-  "grade_a_count": 4082,
-  "grade_b_count": 6659,
+  "grade_a_count": 4087,
+  "grade_b_count": 6658,
   "grade_a_pct": 34.5,
   "dated_pct": 89.0,
   "body_pct": 40.8,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1428.2,
+  "announcements_gz_kb": 1429.6,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-28 17:01",
+      "app": "v5.15",
+      "schema": 2,
+      "cls": "2026.12.v5.15",
+      "total": 11836,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-28 16:54",
       "app": "v5.15",
@@ -123,16 +133,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-watch(scheduled)"
-    },
-    {
-      "at": "2026-12-28 15:34",
-      "app": "v5.15",
-      "schema": 2,
-      "cls": "2026.12.v5.15",
-      "total": 11777,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
     }
   ]
 }
