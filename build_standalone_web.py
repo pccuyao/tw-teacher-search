@@ -138,6 +138,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
     .score-lbl { display: none; }
+    body:not(.show-dev-info) .tag-dev,
+    body:not(.show-dev-info) .col-score { display: none !important; }
     .link-btn-lbl { display: none; }
     .link-url-full { display: inline; }
     .link-actions { display: flex; flex-direction: column; gap: 3px; margin-top: 5px; }
@@ -231,8 +233,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       table.ann-card-table tbody tr.ann-row td.col-tags { grid-area: tags; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
       table.ann-card-table tbody tr.ann-row td.col-tags .tag-grp { display: contents; }
       table.ann-card-table tbody tr.ann-row td.col-tags .tag { margin: 0; font-size: 11px; padding: 2px 7px; border-radius: 6px; line-height: 1.35; }
-      table.ann-card-table tbody tr.ann-row td.col-tags .tag-empty,
-      table.ann-card-table tbody tr.ann-row td.col-tags .tag-upgrade { display: none; }
+      table.ann-card-table tbody tr.ann-row td.col-tags .tag-empty { display: none; }
       table.ann-card-table tbody tr.ann-row td.col-main { grid-area: main; margin-top: 4px; }
       table.ann-card-table tbody tr.ann-row .ann-title { font-size: 15px; font-weight: 700; line-height: 1.45; color: var(--fg); }
       table.ann-card-table tbody tr.ann-row .ann-snippet { font-size: 12.5px; color: var(--muted); margin-top: 5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -250,8 +251,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.20）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.20・全新手機卡片排版・預設最新→信效度→北至南→學制排序）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.21）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.21・八大領域／特殊分類／技職獨立切換・預設北至南→最新→學制→信效度排序）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>
@@ -283,7 +284,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <option value="dated">📅 僅限有日期</option>
           </select>
           <select id="allSortBy" style="width:auto;" onchange="renderAllPool(0)">
-            <option value="default">排序：預設（最新→信效度→北至南→學制）</option>
+            <option value="default">排序：預設（北至南→最新→學制→信效度）</option>
             <option value="date_desc">排序：公告日期 新 → 舊</option>
             <option value="date_asc">排序：公告日期 舊 → 新</option>
             <option value="city">排序：縣市由北至南／校名</option>
@@ -318,7 +319,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="card">
       <div class="grid">
         <div>
-          <label class="ft">1. 學校級別（可多選；預設不選國小，勾選國小即顯示一般／生活／特教／國防）</label>
+          <label class="ft">1. 學校級別（可多選，全不選＝全部）</label>
           <div class="chips" id="levelChips"></div>
         </div>
         <div>
@@ -343,9 +344,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- 6. 科別設定（預設僅顯示八大領域，技職 15 群科改為獨立切換，不干擾手機版型） -->
+      <!-- 6. 科別設定（預設僅顯示八大領域；特殊分類／技職 15 群科改為獨立切換，不干擾手機版型） -->
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
-        <label class="ft" for="subjInput">6. 📚 科別設定（可自由輸入空白分隔，或點選八大領域按鈕；技職 15 群科請點下方切換）</label>
+        <label class="ft" for="subjInput">6. 📚 科別設定（預設八大領域；特殊分類／技職 15 群科請點下方切換，可自由輸入）</label>
         <input id="subjInput" type="text" placeholder="留空不限科別；可手動輸入任意科別，或點選下方領域按鈕..." oninput="syncSubjectPicker('subjPickerMain','subjInput'); scheduleSearch()" />
         <div id="subjPickerMain" class="subj-picker"></div>
       </div>
@@ -373,8 +374,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <input type="checkbox" id="onlyWithDate" onchange="updateDateSortToggleLabel(); runSearch(0)" /> 僅限有標註日期
             </label>
             <select id="resSortBy" style="width:auto;" onchange="updateDateSortToggleLabel(); onOfflineSortChange()">
-              <option value="default" selected>排序：預設（最新日期 → 信效度 → 北至南 → 學制高至低）</option>
-              <option value="score">排序：關聯度最高（同分依信效度＋新→舊）</option>
+              <option value="default" selected>排序：預設（北至南 → 最新日期 → 學制高至低 → 信效度）</option>
+              <option value="score">排序：關聯度最高（同分依預設規則）</option>
               <option value="confidence">排序：🛡️ 資料信效度 高 → 低</option>
               <option value="date_desc">排序：📅 公告日期 最新 → 最舊</option>
               <option value="date_asc">排序：📅 公告日期 最舊 → 最新</option>
@@ -418,6 +419,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </label>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
               <input id="excKinder" type="checkbox" checked onchange="runSearch(0)" /> 排除純附設幼兒園公告
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;" title="預設關閉；勾選後會顯示資料信效度分數、跨版本升級標記與條件匹配分數">
+              <input id="showDevInfo" type="checkbox" onchange="toggleDevInfoMode()" /> 🛠️ 顯示開發者資訊（信效度分數・升級標記・條件匹配分）
             </label>
           </div>
         </div>
@@ -468,7 +472,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th style="width:165px">學校名稱</th>
               <th style="width:120px">類別／學期</th>
               <th>公告標題、公告連結與學校官網</th>
-              <th style="width:52px">分數</th>
+              <th class="col-score" style="width:82px" title="條件匹配總分（開發者參考）：教職類別 30~40 ＋ 學期精準 35 ＋ 科別命中 30~45 ＋ 關鍵字 15 ＋ PDF 命中 8（放榜公告扣 15）">匹配分 ⓘ</th>
             </tr>
           </thead>
           <tbody id="resTbody"></tbody>
@@ -615,7 +619,7 @@ let RES_OFFSET = 0;
 let DIR_OFFSET = 0;
 const PAGE_SIZE = 60;
 
-const DEFAULT_LEVELS = ["國中","高中","高職","特教"];
+const DEFAULT_LEVELS = ["國小","國中","高中","高職","特教"];
 const selLevels = new Set(DEFAULT_LEVELS);
 const selTypes = new Set(["代理","代課","兼課","獨招"]);
 
@@ -714,9 +718,6 @@ function toggleChip(kind, val) {
   const set = kind === "L" ? selLevels : selTypes;
   if (set.has(val)) set.delete(val); else set.add(val);
   renderChips();
-  if (kind === "L") {
-    buildSubjectPicker("subjPickerMain", "subjInput", () => runSearch(0));
-  }
   runSearch(0);
 }
 
@@ -735,7 +736,7 @@ function _parseSubjList(raw) {
 }
 
 function setSubjectPickerMode(containerId, mode) {
-  _SUBJ_PICKER_MODES[containerId] = mode === "vocational" ? "vocational" : "general";
+  _SUBJ_PICKER_MODES[containerId] = (mode === "vocational" || mode === "special") ? mode : "general";
   _SUBJ_PICKER_COLLAPSED[containerId] = false;
   const meta = _SUBJ_PICKER_META[containerId];
   if (meta) buildSubjectPicker(containerId, meta.inputId, meta.onChange);
@@ -789,19 +790,20 @@ function buildSubjectPicker(containerId, inputId, onChange) {
   const box = document.getElementById(containerId);
   if (!box) return;
   _SUBJ_PICKER_META[containerId] = { inputId, onChange };
-  const mode = _SUBJ_PICKER_MODES[containerId] === "vocational" ? "vocational" : "general";
+  const rawMode = _SUBJ_PICKER_MODES[containerId];
+  const mode = (rawMode === "vocational" || rawMode === "special") ? rawMode : "general";
   const collapsed = !!_SUBJ_PICKER_COLLAPSED[containerId];
-  const includeElemCommon = selLevels.has("國小");
   const groups = CURRICULUM_GROUPS.filter(g => {
-    if (g.category !== mode) return false;
-    if (mode === "general" && g.id === "common_sped" && !includeElemCommon) return false;
-    return true;
+    if (mode === "special") return g.id === "common_sped";
+    if (mode === "vocational") return g.category === "vocational";
+    return g.category === "general" && g.id !== "common_sped";
   });
   box.innerHTML = `
     <div class="subj-picker-head">
       <div class="subj-cat-tabs">
         <button type="button" class="subj-cat-btn ${mode === "general" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','general')">📚 八大領域</button>
-        <button type="button" class="subj-cat-btn ${mode === "vocational" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','vocational')">🔧 切換技職 15 群科</button>
+        <button type="button" class="subj-cat-btn ${mode === "special" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','special')">🌱 特殊分類</button>
+        <button type="button" class="subj-cat-btn ${mode === "vocational" ? "active" : ""}" onclick="setSubjectPickerMode('${containerId}','vocational')">🔧 技職 15 群科</button>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <span class="subj-sel-cnt" style="font-size:11.5px;color:var(--muted);">可複選或手動輸入</span>
@@ -950,17 +952,17 @@ function getLevelRank(levels) {
 }
 
 function compareDefaultOrder(x, y) {
+  const cityDiff = getCityRank(x.city) - getCityRank(y.city);
+  if (cityDiff !== 0) return cityDiff;
   const xd = x.date || "", yd = y.date || "";
   if (!!xd !== !!yd) return xd ? -1 : 1;
   if (xd !== yd) return yd.localeCompare(xd);
+  const lvlDiff = getLevelRank(x.levels) - getLevelRank(y.levels);
+  if (lvlDiff !== 0) return lvlDiff;
   const confDiff = (y.conf_score || 0) - (x.conf_score || 0);
   if (confDiff !== 0) return confDiff;
   const multiDiff = (y.multi_src || 0) - (x.multi_src || 0);
   if (multiDiff !== 0) return multiDiff;
-  const cityDiff = getCityRank(x.city) - getCityRank(y.city);
-  if (cityDiff !== 0) return cityDiff;
-  const lvlDiff = getLevelRank(x.levels) - getLevelRank(y.levels);
-  if (lvlDiff !== 0) return lvlDiff;
   return (y.score || 0) - (x.score || 0) || (x.school || "").localeCompare(y.school || "");
 }
 
@@ -975,7 +977,12 @@ function sortAnnList(arr, sortBy) {
     return out;
   }
   if (sortBy === "date_desc") {
-    out.sort(compareDefaultOrder);
+    out.sort((x, y) => {
+      const xd = x.date || "", yd = y.date || "";
+      if (!!xd !== !!yd) return xd ? -1 : 1;
+      if (xd !== yd) return yd.localeCompare(xd);
+      return getCityRank(x.city) - getCityRank(y.city) || getLevelRank(x.levels) - getLevelRank(y.levels) || (y.conf_score || 0) - (x.conf_score || 0);
+    });
     return out;
   }
   if (sortBy === "date_asc") {
@@ -983,7 +990,7 @@ function sortAnnList(arr, sortBy) {
       const xd = x.date || "", yd = y.date || "";
       if (!!xd !== !!yd) return xd ? -1 : 1;
       if (xd !== yd) return xd.localeCompare(yd);
-      return (y.conf_score || 0) - (x.conf_score || 0) || getCityRank(x.city) - getCityRank(y.city) || getLevelRank(x.levels) - getLevelRank(y.levels);
+      return getCityRank(x.city) - getCityRank(y.city) || getLevelRank(x.levels) - getLevelRank(y.levels) || (y.conf_score || 0) - (x.conf_score || 0);
     });
     return out;
   }
@@ -993,6 +1000,11 @@ function sortAnnList(arr, sortBy) {
   }
   out.sort((x, y) => (y.score || 0) - (x.score || 0) || compareDefaultOrder(x, y));
   return out;
+}
+
+function toggleDevInfoMode() {
+  const on = !!document.getElementById("showDevInfo")?.checked;
+  document.body.classList.toggle("show-dev-info", on);
 }
 
 function resetFilters() {
@@ -1011,6 +1023,9 @@ function resetFilters() {
   document.getElementById("freshTierSel").value = "current";
   document.getElementById("incRes").checked = false;
   document.getElementById("excKinder").checked = true;
+  const devCb = document.getElementById("showDevInfo");
+  if (devCb) devCb.checked = false;
+  toggleDevInfoMode();
   document.getElementById("dateFrom").value = "";
   document.getElementById("dateTo").value = "";
   document.getElementById("onlyWithDate").checked = false;
@@ -1031,15 +1046,15 @@ function renderTrustBadges(a) {
   const g = (a.conf_grade || "").toUpperCase();
   const sc = a.conf_score || 0;
   let out = "";
-  if (g === "A") out += `<span class="tag tag-grade-a" title="高信度 ${sc}/100 分">🛡️ A級 ${sc}分</span>`;
-  else if (g === "B") out += `<span class="tag tag-grade-b" title="中信度 ${sc}/100 分">✓ B級 ${sc}分</span>`;
-  else if (g === "C") out += `<span class="tag tag-grade-c" title="待核對 ${sc}/100 分">⚠ C級 ${sc}分</span>`;
+  if (g === "A") out += `<span class="tag tag-dev tag-grade-a" title="高信度 ${sc}/100 分（開發者資訊）">🛡️ A級 ${sc}分</span>`;
+  else if (g === "B") out += `<span class="tag tag-dev tag-grade-b" title="中信度 ${sc}/100 分（開發者資訊）">✓ B級 ${sc}分</span>`;
+  else if (g === "C") out += `<span class="tag tag-dev tag-grade-c" title="待核對 ${sc}/100 分（開發者資訊）">⚠ C級 ${sc}分</span>`;
   if ((a.multi_src || 0) >= 2) out += `<span class="tag tag-multi" title="跨來源比對確認">🔗 跨來源×${a.multi_src}</span>`;
   if (a.freshness === "active") out += '<span class="tag" style="border-color:rgba(16,185,129,0.4);color:var(--ok);background:rgba(16,185,129,0.1);">🟢 現行</span>';
   else if (a.freshness === "recent") out += '<span class="tag" style="border-color:rgba(245,158,11,0.4);color:var(--warn);background:rgba(245,158,11,0.1);">🟡 近期</span>';
   else if (a.freshness === "archive") out += '<span class="tag tag-archive">📦 歷史封存</span>';
   if (a.origin_ver && a.upgraded_by && a.origin_ver !== a.upgraded_by) {
-    out += `<span class="tag tag-upgrade" style="border-color:rgba(59,130,246,0.35);color:var(--primary);background:rgba(59,130,246,0.08);">⬆️ 自${esc(a.origin_ver)}升級</span>`;
+    out += `<span class="tag tag-dev tag-upgrade" style="border-color:rgba(59,130,246,0.35);color:var(--primary);background:rgba(59,130,246,0.08);" title="原始收錄版本：${esc(a.origin_ver)} → 已由 ${esc(a.upgraded_by)} 無損升級重算">⬆️ 自${esc(a.origin_ver)}升級</span>`;
   }
   return out;
 }
@@ -1198,7 +1213,7 @@ function renderSearchRow(a, rowIdx) {
         ${exc}
         ${renderLinksHtml(a)}
       </td>
-      <td class="col-score" style="font-weight:800"><span class="score-lbl">相關度 </span>${a.score}</td>
+      <td class="col-score" style="font-weight:800" title="${esc(a.scoreDetail || ("條件匹配總分 " + a.score + " 分"))}"><span class="score-lbl">匹配分 </span>${a.score}</td>
     </tr>`;
 }
 
@@ -1319,8 +1334,16 @@ function executeFilterCore(offset, usePdf) {
         pdfExcerpt = extractOfflinePdfExcerpt(a.pdf_text, matchedTerms);
       }
     }
-    const score = Math.max(0, typeScore + sm.score + subjScore + (baseKw || extraKws.length ? 15 : 0) + (pdfExcerpt ? 8 : 0) - (a.is_result ? 15 : 0));
-    matched.push({...a, semMode: sm.mode, matchedSubjs, pdfExcerpt, score});
+    const kwBonus = (baseKw || extraKws.length) ? 15 : 0;
+    const pdfBonus = pdfExcerpt ? 8 : 0;
+    const resPenalty = a.is_result ? 15 : 0;
+    const score = Math.max(0, typeScore + sm.score + subjScore + kwBonus + pdfBonus - resPenalty);
+    const scoreParts = [`類別 ${typeScore}`, `學期 ${sm.score}`, `科別 ${subjScore}`];
+    if (kwBonus) scoreParts.push(`關鍵字 +${kwBonus}`);
+    if (pdfBonus) scoreParts.push(`PDF +${pdfBonus}`);
+    if (resPenalty) scoreParts.push(`放榜 -${resPenalty}`);
+    const scoreDetail = `條件匹配總分 ${score} 分（${scoreParts.join("・")}）`;
+    matched.push({...a, semMode: sm.mode, matchedSubjs, pdfExcerpt, score, scoreDetail});
   }
 
   FILTERED_ANNS = sortAnnList(matched, sortBy);
