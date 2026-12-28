@@ -4,36 +4,46 @@
   "schema_version": 2,
   "classifier_version": "2026.12.v5.15",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-28 16:38 (UTC+8)",
-  "updated_iso": "2026-12-28T16:38:09+08:00",
-  "updated_epoch": 1798447089,
-  "data_hash": "cce582c541382af0",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 11812 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-28 16:40 (UTC+8)",
+  "updated_iso": "2026-12-28T16:40:42+08:00",
+  "updated_epoch": 1798447242,
+  "data_hash": "556505e73d7ec69b",
+  "update_note": "本機即時監視推播（新增 20 筆、更新 10 筆｜總計 11831 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 11812,
-  "active_announcements": 7369,
+  "total_announcements": 11831,
+  "active_announcements": 7384,
   "tier_counts": {
-    "active": 9232,
-    "recent": 1065,
+    "active": 9248,
+    "recent": 1068,
     "archive": 1515
   },
   "upgraded_from_versions": {
     "v5.11": 11568,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1562,
-  "schools_with_announcements": 1733,
+  "sem_115_2_count": 1573,
+  "schools_with_announcements": 1735,
   "covered_cities": 22,
-  "grade_a_count": 4068,
-  "grade_b_count": 6658,
-  "grade_a_pct": 34.4,
+  "grade_a_count": 4082,
+  "grade_b_count": 6659,
+  "grade_a_pct": 34.5,
   "dated_pct": 89.0,
   "body_pct": 40.8,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1423.6,
+  "announcements_gz_kb": 1428.2,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-28 16:40",
+      "app": "v5.15",
+      "schema": 2,
+      "cls": "2026.12.v5.15",
+      "total": 11831,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-28 16:38",
       "app": "v5.15",
@@ -123,16 +133,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-scheduled(15m)"
-    },
-    {
-      "at": "2026-12-28 15:18",
-      "app": "v5.15",
-      "schema": 2,
-      "cls": "2026.12.v5.15",
-      "total": 11777,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-watch(scheduled)"
     }
   ]
 }
