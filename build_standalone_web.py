@@ -245,18 +245,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       table.ann-card-table tbody tr.ann-row .link-act-primary a { background: rgba(2, 132, 199, 0.1); color: var(--primary); border: 1px solid rgba(2, 132, 199, 0.32); }
       table.ann-card-table tbody tr.ann-row .link-act-school a { background: var(--sub); color: var(--fg); border: 1px solid var(--border); }
     }
+    .btn-gh {
+      display: inline-flex; align-items: center; gap: 5px;
+      text-decoration: none; color: var(--fg);
+    }
+    .btn-gh:hover { text-decoration: none; border-color: var(--primary); color: var(--primary); }
   </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.21）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.21・八大領域／特殊分類／技職獨立切換・預設北至南→最新→學制→信效度排序）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.22）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.22・八大領域／特殊分類／技職獨立切換・預設北至南→最新→學制→信效度排序）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>
       <button class="btn btn-primary" onclick="exportFilteredCSV()">📥 匯出查詢結果 CSV</button>
+      <a class="btn btn-gh" id="ghRepoLink" href="https://github.com/pccuyao/tw-teacher-search" target="_blank" rel="noopener" title="前往 GitHub 檢視原始碼與專案說明">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span>GitHub</span>
+      </a>
     </div>
   </header>
 
