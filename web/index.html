@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.22</title>
+  <title>全台灣公私立教師甄選搜尋器 Web GUI v5.23</title>
   <style>
     :root {
       --bg: #f8fafc; --card: #ffffff; --sub: #f1f5f9; --border: #cbd5e1;
@@ -82,12 +82,19 @@
     .tag-grade-c { border-color: #d97706; color: #b45309; background: #fef3c7; }
     .tag-multi { border-color: #7c3aed; color: #6d28d9; background: #ede9fe; font-weight: 700; }
     .tag-archive { border-color: #64748b; color: #475569; background: #e2e8f0; }
+    .tag-filled { border-color: #dc2626; color: #b91c1c; background: #fee2e2; font-weight: 700; }
+    .tag-partial { border-color: #d97706; color: #b45309; background: #fef3c7; font-weight: 700; }
+    .filled-proof { font-size: 12px; color: #b91c1c; margin-top: 3px; }
+    .filled-proof a { color: #b91c1c; font-weight: 600; }
     @media (prefers-color-scheme: dark) {
       .tag-grade-a { background: #14532d; color: #86efac; }
       .tag-grade-b { background: #1e3a8a; color: #93c5fd; }
       .tag-grade-c { background: #78350f; color: #fde68a; }
       .tag-multi { background: #4c1d95; color: #ddd6fe; }
       .tag-archive { background: #334155; color: #cbd5e1; }
+      .tag-filled { background: #7f1d1d; color: #fecaca; border-color: #f87171; }
+      .tag-partial { background: #78350f; color: #fde68a; border-color: #fbbf24; }
+      .filled-proof, .filled-proof a { color: #fca5a5; }
     }
     .health-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .health-item { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; }
@@ -105,7 +112,7 @@
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
 
-    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.22） ---------- */
+    /* ---------- 手機與平板響應式排版（Mobile Friendly v5.23） ---------- */
     @media (max-width: 768px) {
       .wrap { padding: 10px 10px 26px; }
       header { gap: 8px; padding-bottom: 10px; margin-bottom: 10px; }
@@ -137,7 +144,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.22</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器 Web GUI v5.23</h1>
       <div style="font-size:12px;color:var(--muted);margin-top:2px;">流程：1. 全面爬取建立基準 → 2. 條件篩選與手動 PDF 檢索 → 3. 增量變動掃描與定時追蹤（本機 Webhook 與 GitHub 推播獨立定時）</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -420,6 +427,9 @@
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
             <input type="checkbox" id="excludeKinder" checked onchange="scheduleFilter(0, true)" /> 排除純附設幼兒園公告
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;" title="依同校放榜／錄取名單交叉核對，排除已確認招滿的缺額">
+            <input type="checkbox" id="excludeFilled" onchange="scheduleFilter(0, true)" /> 排除已招滿公告
           </label>
           <button class="btn" onclick="resetFilterUI()">↺ 重設篩選</button>
         </div>
@@ -1359,6 +1369,31 @@ function renderTrustBadges(a) {
   return out;
 }
 
+function renderFilledBadge(a) {
+  if (!a.filled_status) return '';
+  const subjs = (a.filled_subjects || []).filter(Boolean);
+  const tip = `已由同校放榜公告核對：${a.filled_by_title || '錄取名單'}${a.filled_by_date ? '（' + a.filled_by_date + '）' : ''}`;
+  if (a.filled_status === 'filled') {
+    const lbl = subjs.length && subjs.length <= 2 ? `🔒 已招滿（${esc(subjs.join('、'))}）` : '🔒 已招滿';
+    return `<span class="tag tag-filled" title="${esc(tip)}">${lbl}</span>`;
+  }
+  if (a.filled_status === 'partial') {
+    const lbl = subjs.length ? `⚠️ 部分已招滿（${esc(subjs.slice(0, 3).join('、'))}）` : '⚠️ 部分已招滿';
+    return `<span class="tag tag-partial" title="${esc(tip)}">${lbl}</span>`;
+  }
+  return '';
+}
+
+function renderFilledProof(a) {
+  if (!a.filled_status) return '';
+  const dt = a.filled_by_date ? `（${esc(a.filled_by_date)}）` : '';
+  const ttl = esc((a.filled_by_title || '同校放榜／錄取名單').slice(0, 65));
+  if (a.filled_by_url) {
+    return `<div class="filled-proof">📋 核對放榜公告${dt}：<a href="${esc(a.filled_by_url)}" target="_blank" rel="noopener">${ttl} ↗</a></div>`;
+  }
+  return `<div class="filled-proof">📋 核對放榜公告${dt}：${ttl}</div>`;
+}
+
 function renderPoolRow(a, rowIdx) {
   const lvls = (a.levels || []).join('/') || '未標';
   const types = (a.recruit_types || []).map(t => `<span class="tag tag-type">${esc(t)}</span>`).join('');
@@ -1367,6 +1402,7 @@ function renderPoolRow(a, rowIdx) {
   const pdfTag = a.pdf_fetched ? '<span class="tag tag-pdf">📑 已解析PDF</span>' : '';
   const resTag = a.is_result_notice ? '<span class="tag tag-res">放榜/錄取</span>' : '';
   const kTag = a.is_kindergarten ? '<span class="tag">幼兒園</span>' : '';
+  const filledTag = renderFilledBadge(a);
   const trustTags = renderTrustBadges(a);
   const dateBadge = a.published_date
     ? `<div style="margin-top:3px;"><span class="tag tag-date">📅 ${esc(a.published_date)}</span></div>`
@@ -1377,9 +1413,10 @@ function renderPoolRow(a, rowIdx) {
     <td>${rowIdx}</td>
     <td><strong>${esc(a.city || '-')}</strong><div style="font-size:12px;color:var(--muted)">${esc(lvls)} ${a.ownership ? '('+esc(a.ownership)+')' : ''}</div></td>
     <td><strong>${esc(a.school_name || '(詳公告)')}</strong>${dateBadge}</td>
-    <td><div>${types || '-'}</div><div>${sems}${resTag}${kTag}</div><div>${trustTags}</div><div>${bodyTag}${pdfTag}</div></td>
+    <td><div>${types || '-'}</div><div>${sems}${filledTag}${resTag}${kTag}</div><div>${trustTags}</div><div>${bodyTag}${pdfTag}</div></td>
     <td>
       <div style="font-weight:700">${esc(a.title)}</div>
+      ${renderFilledProof(a)}
       ${preview}
       ${renderLinksBlock(a)}
     </td>
@@ -1477,6 +1514,7 @@ function buildCurrentFilterBase() {
     keywords: kw ? kw.split(/\s+/) : [],
     include_results: document.getElementById('includeResults').checked,
     exclude_kindergarten: document.getElementById('excludeKinder').checked,
+    exclude_filled: !!(document.getElementById('excludeFilled') && document.getElementById('excludeFilled').checked),
     date_from: document.getElementById('dateFrom').value || '',
     date_to: document.getElementById('dateTo').value || '',
     only_with_date: document.getElementById('onlyWithDate').checked,
@@ -1494,6 +1532,7 @@ function renderFilterRow(a, rowIdx) {
   const bodyTag = a.body_fetched ? '<span class="tag tag-body">📄 已爬內文</span>' : '';
   const pdfTag = a.pdf_fetched ? '<span class="tag tag-pdf">📑 已解析PDF</span>' : '';
   const kTag = a.is_kindergarten ? '<span class="tag">幼兒園</span>' : '';
+  const filledTag = renderFilledBadge(a);
   const trustTags = renderTrustBadges(a);
   const dateBadge = a.published_date
     ? `<div style="margin-top:3px;"><span class="tag tag-date">📅 ${esc(a.published_date)}</span></div>`
@@ -1506,9 +1545,10 @@ function renderFilterRow(a, rowIdx) {
     <td>${rowIdx}</td>
     <td><strong>${esc(a.city || '-')}</strong><div style="font-size:12px;color:var(--muted)">${esc(lvls)} ${a.ownership ? '('+esc(a.ownership)+')' : ''}</div></td>
     <td><strong>${esc(a.school_name || '(詳公告)')}</strong>${dateBadge}</td>
-    <td><div>${types || '-'}</div><div>${sems}${kTag}</div><div>${trustTags}</div><div>${bodyTag}${pdfTag}</div></td>
+    <td><div>${types || '-'}</div><div>${sems}${filledTag}${kTag}</div><div>${trustTags}</div><div>${bodyTag}${pdfTag}</div></td>
     <td>
       <div style="font-weight:700">${esc(a.title)}</div>
+      ${renderFilledProof(a)}
       ${subjs}${excerptHtml}
       ${renderLinksBlock(a)}
     </td>
@@ -1711,6 +1751,8 @@ function resetFilterUI() {
   document.getElementById('fltFreshnessTier').value = 'current';
   document.getElementById('includeResults').checked = false;
   document.getElementById('excludeKinder').checked = true;
+  const exF = document.getElementById('excludeFilled');
+  if (exF) exF.checked = false;
   document.getElementById('dateFrom').value = '';
   document.getElementById('dateTo').value = '';
   document.getElementById('onlyWithDate').checked = false;

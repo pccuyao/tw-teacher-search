@@ -52,7 +52,8 @@ def pack_announcement_row(a: dict) -> list:
     """
     將單筆 Announcement dict 轉為前端共用精簡陣列格式：
     - [0..19] 維持與 v5.6+ 完全向下相容之 20 欄結構
-    - [20]    新增精簡血統陣列 [uid, schema_ver, origin_ver, upgraded_by_ver, first_seen_date]（舊版自動忽略）
+    - [20]    精簡血統陣列 [uid, schema_ver, origin_ver, upgraded_by_ver, first_seen_date]（舊版自動忽略）
+    - [21]    放榜核對已招滿資訊 [status, subjects, date, title, url] 或 null（v5.23，舊版自動忽略）
     """
     lineage_meta = [
         str(a.get("uid") or ""),
@@ -61,7 +62,19 @@ def pack_announcement_row(a: dict) -> list:
         str(a.get("upgraded_by_version") or ""),
         str(a.get("first_seen_at") or "")[:10],
     ]
-    return [
+    f_status = str(a.get("filled_status") or "").strip()
+    filled_meta = (
+        [
+            f_status,
+            list(a.get("filled_subjects") or [])[:6],
+            str(a.get("filled_by_date") or "")[:10],
+            str(a.get("filled_by_title") or "")[:80],
+            str(a.get("filled_by_url") or ""),
+        ]
+        if f_status
+        else None
+    )
+    row = [
         a.get("city", ""),
         "/".join(a.get("levels") or []),
         a.get("ownership", ""),
@@ -84,6 +97,9 @@ def pack_announcement_row(a: dict) -> list:
         a.get("freshness_status", "recent"),
         lineage_meta,
     ]
+    if filled_meta is not None:
+        row.append(filled_meta)
+    return row
 
 
 def export_cloud_dataset(
@@ -145,6 +161,7 @@ def export_cloud_dataset(
     cov_cities = len({a.get("city") for a in anns_raw if a.get("city") in valid_cities})
     cov_schools = len({(a.get("city"), a.get("school_name")) for a in anns_raw if a.get("school_name")})
     active_cnt = sum(1 for a in anns_raw if not a.get("is_result_notice"))
+    filled_cnt = sum(1 for a in anns_raw if a.get("filled_status") in ("filled", "partial"))
     grade_a_cnt = sum(1 for a in anns_raw if a.get("confidence_grade") == "A")
     grade_b_cnt = sum(1 for a in anns_raw if a.get("confidence_grade") == "B")
     dated_cnt = sum(1 for a in anns_raw if a.get("published_date"))
@@ -196,6 +213,7 @@ def export_cloud_dataset(
         "total_schools": len(schools_raw),
         "total_announcements": tot_anns,
         "active_announcements": active_cnt,
+        "filled_announcements": filled_cnt,
         "tier_counts": tier_counts,
         "upgraded_from_versions": dict(upgraded_from_counter.most_common(8)),
         "sem_115_2_count": sem_115_2,

@@ -87,6 +87,12 @@ class Announcement:
     upgraded_by_version: str = ""     # 最後升級重算此公告之程式版本（如 v5.13）
     first_seen_at: str = ""           # 最早見證時間（ISO，合併時只取最早、不倒退）
     last_seen_at: str = ""            # 最新驗證時間（ISO，合併時只取最新）
+    # 放榜核對已招滿標記（v5.23）
+    filled_status: str = ""           # ""(未核對/招考中) | "filled"(已招滿) | "partial"(部分科別已招滿)
+    filled_subjects: List[str] = field(default_factory=list)  # 已於放榜公告確認招滿之科別
+    filled_by_title: str = ""         # 對應放榜／錄取公告標題
+    filled_by_url: str = ""           # 對應放榜／錄取公告連結
+    filled_by_date: str = ""          # 對應放榜／錄取公告日期
     extra_fields: Dict[str, Any] = field(default_factory=dict)  # 保留未來版本新增之未知欄位，存檔原樣透傳
 
     @classmethod
@@ -148,6 +154,7 @@ class SearchQuery:
     min_confidence: str = ""                               # ""(不限) | "B"(中高信度 A+B) | "A"(僅高信度 A)
     exclude_archive: bool = False                          # True=排除過期歷史封存公告
     freshness_tier: str = ""                               # "" / "all" | "current"(active+recent) | "active" | "recent" | "archive"
+    exclude_filled: bool = False                           # True=排除放榜核對已招滿之公告（預設關閉，保留顯示已招滿標籤）
 
 
 @dataclass

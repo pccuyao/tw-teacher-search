@@ -1,6 +1,6 @@
 # 🎓 全台灣公私立教師甄選搜尋器（TW Teacher Search）
 
-[![Version](https://img.shields.io/badge/version-v5.22-0284c7?style=flat-square)](https://github.com/pccuyao/tw-teacher-search)
+[![Version](https://img.shields.io/badge/version-v5.23-0284c7?style=flat-square)](https://github.com/pccuyao/tw-teacher-search)
 [![Live Site](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-10b981?style=flat-square&logo=github)](https://pccuyao.github.io/tw-teacher-search/)
 [![Schools](https://img.shields.io/badge/全台涵蓋校數-3%2C901%20校-2563eb?style=flat-square)](#資料覆蓋範圍)
 [![Portals](https://img.shields.io/badge/官方入口網-20%20大平台-7c3aed?style=flat-square)](#資料覆蓋範圍)

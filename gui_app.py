@@ -137,6 +137,7 @@ class FilterRequest(BaseModel):
     keywords: List[str] = []
     include_results: bool = False
     exclude_kindergarten: bool = True
+    exclude_filled: bool = False
     search_pdf: bool = False
     date_from: str = ""          # YYYY-MM-DD
     date_to: str = ""            # YYYY-MM-DD
@@ -160,6 +161,7 @@ class PdfSearchRequest(BaseModel):
     keywords: List[str] = []
     include_results: bool = False
     exclude_kindergarten: bool = True
+    exclude_filled: bool = False
     date_from: str = ""
     date_to: str = ""
     only_with_date: bool = False
@@ -307,6 +309,11 @@ def _to_slim_dict(a: Announcement) -> Dict[str, Any]:
         "subjects_matched": a.subjects_matched,
         "is_result_notice": a.is_result_notice,
         "is_kindergarten": a.is_kindergarten,
+        "filled_status": a.filled_status or "",
+        "filled_subjects": list(a.filled_subjects or [])[:8],
+        "filled_by_title": (a.filled_by_title or "")[:100],
+        "filled_by_url": a.filled_by_url or "",
+        "filled_by_date": a.filled_by_date or "",
         "relevance_score": a.relevance_score,
         "confidence_grade": a.confidence_grade,
         "confidence_score": a.confidence_score,
@@ -860,6 +867,7 @@ async def api_filter(req: FilterRequest) -> Dict[str, Any]:
         norm_kws,
         req.include_results,
         req.exclude_kindergarten,
+        req.exclude_filled,
         req.search_pdf,
         norm_df,
         norm_dt,
@@ -885,6 +893,7 @@ async def api_filter(req: FilterRequest) -> Dict[str, Any]:
             keywords=list(norm_kws),
             include_results=req.include_results,
             exclude_kindergarten=req.exclude_kindergarten,
+            exclude_filled=req.exclude_filled,
             strict_semester=req.strict_semester,
             search_pdf=req.search_pdf,
             date_from=norm_df,
@@ -961,6 +970,7 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
             keywords=[],
             include_results=req.include_results,
             exclude_kindergarten=req.exclude_kindergarten,
+            exclude_filled=req.exclude_filled,
             strict_semester=req.strict_semester,
             search_pdf=True,
             date_from=norm_df,
@@ -1032,6 +1042,7 @@ async def _execute_pdf_search(job: PdfSearchJob) -> None:
             keywords=combined_kws,
             include_results=req.include_results,
             exclude_kindergarten=req.exclude_kindergarten,
+            exclude_filled=req.exclude_filled,
             strict_semester=req.strict_semester,
             search_pdf=True,
             date_from=norm_df,

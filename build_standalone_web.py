@@ -108,12 +108,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .tag-grade-c { border-color: #d97706; color: #b45309; background: #fef3c7; }
     .tag-multi { border-color: #7c3aed; color: #6d28d9; background: #ede9fe; font-weight: 700; }
     .tag-archive { border-color: #64748b; color: #475569; background: #e2e8f0; }
+    .tag-filled { border-color: #dc2626; color: #b91c1c; background: #fee2e2; font-weight: 700; }
+    .tag-partial { border-color: #d97706; color: #b45309; background: #fef3c7; font-weight: 700; }
+    .filled-proof { font-size: 12px; color: #b91c1c; margin-top: 3px; line-height: 1.4; }
+    .filled-proof a { color: #b91c1c; font-weight: 600; }
     @media (prefers-color-scheme: dark) {
       .tag-grade-a { background: #14532d; color: #86efac; }
       .tag-grade-b { background: #1e3a8a; color: #93c5fd; }
       .tag-grade-c { background: #78350f; color: #fde68a; }
       .tag-multi { background: #4c1d95; color: #ddd6fe; }
       .tag-archive { background: #334155; color: #cbd5e1; }
+      .tag-filled { background: #7f1d1d; color: #fecaca; border-color: #f87171; }
+      .tag-partial { background: #78350f; color: #fde68a; border-color: #fbbf24; }
+      .filled-proof, .filled-proof a { color: #fca5a5; }
     }
     .excerpt { font-size: 12px; color: var(--muted); background: var(--sub); border-left: 3px solid #9333ea; padding: 4px 8px; margin-top: 4px; border-radius: 4px; }
     .att-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
@@ -256,8 +263,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.22）</h1>
-      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.22・八大領域／特殊分類／技職獨立切換・預設北至南→最新→學制→信效度排序）...</div>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（免安裝純網頁完整版 v5.23）</h1>
+      <div class="sub-info" id="headerSub">正在載入內建全台 3,901 校與預爬公告資料庫（v5.23・放榜核對已招滿標記・八大領域／特殊分類／技職獨立切換）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <span class="pill" id="dbBadge">載入中...</span>
@@ -428,6 +435,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </label>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;">
               <input id="excKinder" type="checkbox" checked onchange="runSearch(0)" /> 排除純附設幼兒園公告
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;" title="勾選後會隱藏已與同校放榜／錄取名單核對確認招滿的缺額">
+              <input id="excFilled" type="checkbox" onchange="runSearch(0)" /> 排除已招滿公告（放榜核對已補滿者）
             </label>
             <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;margin-top:3px;" title="預設關閉；勾選後會顯示資料信效度分數、跨版本升級標記與條件匹配分數">
               <input id="showDevInfo" type="checkbox" onchange="toggleDevInfoMode()" /> 🛠️ 顯示開發者資訊（信效度分數・升級標記・條件匹配分）
@@ -1032,6 +1042,8 @@ function resetFilters() {
   document.getElementById("freshTierSel").value = "current";
   document.getElementById("incRes").checked = false;
   document.getElementById("excKinder").checked = true;
+  const excFilledCb = document.getElementById("excFilled");
+  if (excFilledCb) excFilledCb.checked = false;
   const devCb = document.getElementById("showDevInfo");
   if (devCb) devCb.checked = false;
   toggleDevInfoMode();
@@ -1050,6 +1062,31 @@ function resetFilters() {
 }
 
 let ALL_OFFSET = 0;
+
+function renderFilledBadge(a) {
+  if (!a.filled_status) return "";
+  const subjs = (a.filled_subjects || []).filter(Boolean);
+  const tip = `已與同校放榜公告交叉核對：${a.filled_by_title || "錄取名單"}${a.filled_by_date ? "（" + a.filled_by_date + "）" : ""}`;
+  if (a.filled_status === "filled") {
+    const lbl = subjs.length && subjs.length <= 2 ? `🔒 已招滿（${esc(subjs.join("、"))}）` : "🔒 已招滿";
+    return `<span class="tag tag-filled" title="${esc(tip)}">${lbl}</span>`;
+  }
+  if (a.filled_status === "partial") {
+    const lbl = subjs.length ? `⚠️ 部分已招滿（${esc(subjs.slice(0, 3).join("、"))}）` : "⚠️ 部分已招滿";
+    return `<span class="tag tag-partial" title="${esc(tip)}">${lbl}</span>`;
+  }
+  return "";
+}
+
+function renderFilledProofHtml(a) {
+  if (!a.filled_status) return "";
+  const dt = a.filled_by_date ? `（${esc(a.filled_by_date)}）` : "";
+  const ttl = esc((a.filled_by_title || "同校放榜／錄取名單").slice(0, 60));
+  if (a.filled_by_url) {
+    return `<div class="filled-proof">📋 核對放榜公告${dt}：<a href="${esc(a.filled_by_url)}" target="_blank" rel="noopener">${ttl} ↗</a></div>`;
+  }
+  return `<div class="filled-proof">📋 核對放榜公告${dt}：${ttl}</div>`;
+}
 
 function renderTrustBadges(a) {
   const g = (a.conf_grade || "").toUpperCase();
@@ -1132,9 +1169,10 @@ function renderAllPool(offset) {
       <td class="col-idx" style="color:var(--muted)">${ALL_OFFSET + idx + 1}</td>
       <td class="col-loc"><div class="loc-city" style="font-weight:700">${esc(a.city || "-")}</div><div class="loc-meta" style="font-size:12px;color:var(--muted)">${esc(a.levels.join("/") || "未標")}${a.ownership ? " (" + esc(a.ownership) + ")" : ""}</div></td>
       <td class="col-school"><div class="school-name" style="font-weight:700">${esc(a.school)}</div>${renderDateBadge(a)}</td>
-      <td class="col-tags"><div class="tag-grp">${a.types.map(t => `<span class="tag tag-type">${esc(t)}</span>`).join("") || '<span class="tag-empty">-</span>'}</div><div class="tag-grp">${a.sems.slice(0,2).map(s => `<span class="tag">${esc(s)}</span>`).join("") || '<span class="tag-empty">-</span>'}${a.is_result ? '<span class="tag tag-res">放榜/錄取</span>' : ''}${a.pdf_text ? '<span class="tag tag-pdf">📑 含PDF</span>' : ''}</div><div class="tag-grp">${renderTrustBadges(a)}</div></td>
+      <td class="col-tags"><div class="tag-grp">${a.types.map(t => `<span class="tag tag-type">${esc(t)}</span>`).join("") || '<span class="tag-empty">-</span>'}</div><div class="tag-grp">${a.sems.slice(0,2).map(s => `<span class="tag">${esc(s)}</span>`).join("") || '<span class="tag-empty">-</span>'}${renderFilledBadge(a)}${a.is_result ? '<span class="tag tag-res">放榜/錄取</span>' : ''}${a.pdf_text ? '<span class="tag tag-pdf">📑 含PDF</span>' : ''}</div><div class="tag-grp">${renderTrustBadges(a)}</div></td>
       <td class="col-main">
         <div class="ann-title">${esc(a.title)}</div>
+        ${renderFilledProofHtml(a)}
         ${renderLinksHtml(a)}
       </td>
     </tr>`).join("");
@@ -1210,6 +1248,7 @@ function renderSearchRow(a, rowIdx) {
         <div class="tag-grp">${a.types.map(t => `<span class="tag tag-type">${esc(t)}</span>`).join("") || '<span class="tag-empty">-</span>'}</div>
         <div class="tag-grp">
           ${a.sems.slice(0,2).map(s => `<span class="tag ${a.semMode === 'exact' ? 'tag-exact' : ''}">${esc(s)}${a.semMode === 'exact' ? ' ★' : ''}</span>`).join("") || '<span class="tag-empty">-</span>'}
+          ${renderFilledBadge(a)}
           ${a.is_result ? '<span class="tag tag-res">放榜/錄取</span>' : ''}
           ${a.is_kinder ? '<span class="tag">幼兒園</span>' : ''}
           ${a.pdf_text ? '<span class="tag tag-pdf">📑 含PDF</span>' : ''}
@@ -1218,6 +1257,7 @@ function renderSearchRow(a, rowIdx) {
       </td>
       <td class="col-main">
         <div class="ann-title">${esc(a.title)}</div>
+        ${renderFilledProofHtml(a)}
         ${a.matchedSubjs.length ? `<div style="font-size:12px;color:var(--ok);margin-top:3px;font-weight:700;">命中科別：${esc(a.matchedSubjs.join("、"))}</div>` : ""}
         ${exc}
         ${renderLinksHtml(a)}
@@ -1271,6 +1311,7 @@ function executeFilterCore(offset, usePdf) {
   const freshTier = (document.getElementById("freshTierSel") || {}).value || "current";
   const incRes = document.getElementById("incRes").checked;
   const excKinder = document.getElementById("excKinder").checked;
+  const excFilled = !!(document.getElementById("excFilled") && document.getElementById("excFilled").checked);
   const dateFrom = (document.getElementById("dateFrom") || {}).value || "";
   const dateTo = (document.getElementById("dateTo") || {}).value || "";
   const onlyWithDate = (document.getElementById("onlyWithDate") || {}).checked || false;
@@ -1286,6 +1327,7 @@ function executeFilterCore(offset, usePdf) {
   for (const a of ALL_ANNS) {
     if (a.is_result && !incRes) continue;
     if (a.is_kinder && excKinder) continue;
+    if (excFilled && a.filled_status === "filled") continue;
     if (freshTier === "current" && a.freshness === "archive") continue;
     if (freshTier === "active" && a.freshness !== "active") continue;
     if (freshTier === "archive" && a.freshness !== "archive") continue;
@@ -1460,36 +1502,299 @@ function downloadListTxt() {
   a.click();
 }
 
+// v5.23 前端即時雜訊淨化與放榜交叉核對已招滿引擎
+const CLIENT_HARD_EXCLUDE_RE = /(?:商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|教學支援(?:工作)?人員[^。]{0,18}(?:認證|培訓|研習)|本土語(?:言)?(?:教學支援)?(?:工作)?人員[^。]{0,18}(?:認證|培訓)|(?:認證計畫|認證簡章|資格認證)(?:簡章)?|徵才管道宣導|教學檔案[^。]{0,12}甄選|性別平等教育議題融入教學教案|教案(?:設計|徵選|甄選|徵件|比賽|競賽|評選|徵集)|藝術才能班[^。]{0,30}(?:招生|鑑定|術科測驗))/;
+const CLIENT_RESULT_EXTRA_RE = /(?:錄取名冊|錄取清冊|應考順序|應試順序|順序表|試場平面圖|考場平面圖|試場位置(?:圖)?|考場位置(?:圖)?|複試注意事項|成績查詢|成績公告|報名名冊|參加(?:甄選|甄試)?名冊)/;
+const CLIENT_ACTIVE_CONT_RE = /(?:暨(?:續辦|續招|辦理|公告第|第\s*[一二三四五六七八九十\d]+\s*[次階])|續辦第|續招|開放第.*報名|受理第.*報名|缺額公告|賡續辦理|下次招聘|繼續辦理.*(?:招考|甄選)|及第\s*[一二三四五六七八九十\d]+\s*次(?:招考|甄選)?(?:簡章|公告))/;
+const JS_ADMISSION_RESULT_RE = /(?:錄取名單|錄取名冊|錄取清冊|錄取公告|錄取人員|錄取結果|正備取名單|報到名單|正取(?:及|與)?備取(?:人員)?名單|甄選結果|甄試結果|招考結果|結果公告|放榜|榜單|足額錄取|停止後續(?:招考|甄選))/;
+const JS_FULL_CLOSE_RE = /(?:足額錄取|停止後續(?:招考|甄選)|已全數錄取|已招滿|全額錄取)/;
+const JS_UNFILLED_SIGNAL_RE = /(?:無人(?:員)?報[名考]|無人(?:員)?應試|無人(?:員)?錄取|均從缺|全部從缺|皆從缺|從缺|未達錄取標準|無人達錄取標準|尚有缺額|續辦第|續招|進行第\s*[一二三四五六七八九十\d]+\s*[招次階]|開放第\s*[一二三四五六七八九十\d]+\s*[招次階]|繼續辦理)/;
+const JS_ADMIT_CONFIRM_RE = /(?:足額錄取|停止後續(?:招考|甄選)|正取\s*(?!從缺|無人|無\b)[：:1-9一二三四五六七八九\u4e00-\u9fff]|正取\s*\d+\s*名|錄取\s*[1-9一二三四五六七八九]\s*名|錄取名單如下)/;
+const JS_ROUND_NO_RE = /第\s*([一二三四五六七八九十\d]{1,3})\s*次(?!公告)/;
+const JS_CN_NUM = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+const JS_BROAD_SUBJS = new Set(["自然","社會","普通","藝術","藝能科","綜合活動","健體","科技","本土語","國語","英語","視覺藝術","美術","表演藝術","資訊科技","資訊科","動力機械","設計","餐飲","海事","農藝"]);
+const JS_CONCRETE_SUBJ_KEYS = Object.keys(SUBJECT_SYNONYMS).filter(k => !JS_BROAD_SUBJS.has(k) && !k.endsWith("群"));
+const JS_CONCRETE_SUBJ_SYNS = JS_CONCRETE_SUBJ_KEYS.map(k => [k, (SUBJECT_SYNONYMS[k] || [k]).map(t => t.toLowerCase())]);
+
+function parseCnOrDigitJS(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return parseInt(s, 10);
+  if (s === "十") return 10;
+  const idx = s.indexOf("十");
+  if (idx !== -1) {
+    const tens = idx > 0 ? (JS_CN_NUM[s.slice(0, idx)] || 1) : 1;
+    const ones = idx < s.length - 1 ? (JS_CN_NUM[s.slice(idx + 1)] || 0) : 0;
+    return tens * 10 + ones;
+  }
+  return JS_CN_NUM[s] || null;
+}
+
+function extractRoundNoJS(title) {
+  const m = String(title || "").match(JS_ROUND_NO_RE);
+  return m ? parseCnOrDigitJS(m[1]) : null;
+}
+
+function normSchoolMatchKeyJS(city, school) {
+  const c = String(city || "").replace(/台/g, "臺").trim();
+  let s = String(school || "").replace(/台/g, "臺").replace(/\s+/g, "").trim();
+  if (!s || s === "(詳公告)" || s === "未知學校") return "";
+  s = s.replace(/國民中小學/g, "國中小").replace(/國民中學/g, "國中").replace(/國民小學/g, "國小")
+       .replace(/高級中等學校/g, "高中").replace(/高級中學/g, "高中")
+       .replace(/^(?:[\u4e00-\u9fff]{2,3}[縣市])?(?:[\u4e00-\u9fff]{1,4}[區鄉鎮市])?(?:國立|市立|縣立|私立|財團法人|立)+/, "");
+  return s ? `${c}|${s.toLowerCase()}` : "";
+}
+
+function extractConcreteSubjectsJS(text) {
+  if (!text) return [];
+  const prep = prepareTextForSubjectMatch(text).toLowerCase();
+  const out = [];
+  for (const [k, syns] of JS_CONCRETE_SUBJ_SYNS) {
+    for (let i = 0; i < syns.length; i++) {
+      if (prep.includes(syns[i])) { out.push(k); break; }
+    }
+  }
+  return out;
+}
+
+function semYearSetsJS(sems, title, pubDate) {
+  const exact = new Set();
+  const years = new Set();
+  for (const s of (sems || [])) {
+    const st = String(s || "");
+    if (/^\d{2,3}-[12]$/.test(st)) {
+      exact.add(st);
+      years.add(parseInt(st.split("-")[0], 10));
+    } else {
+      const m = st.match(/^(\d{2,3})/);
+      if (m) years.add(parseInt(m[1], 10));
+    }
+  }
+  const tMatches = String(title || "").matchAll(/(1[01]\d)\s*學?年/g);
+  for (const m of tMatches) years.add(parseInt(m[1], 10));
+  if (!years.size && /^\d{4}-\d{2}-\d{2}$/.test(pubDate || "")) {
+    const y = parseInt(pubDate.slice(0, 4), 10) - 1911;
+    const mo = parseInt(pubDate.slice(5, 7), 10);
+    years.add(mo >= 4 ? y : y - 1);
+  }
+  return {exact, years};
+}
+
+function parseIsoDayMsJS(d) {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const ms = Date.parse(d + "T00:00:00Z");
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function setsIntersectJS(a, b) {
+  for (const x of a) if (b.has(x)) return true;
+  return false;
+}
+
+function semCompatJS(ve, vy, re, ry) {
+  if (ve.size && re.size) return setsIntersectJS(ve, re);
+  if (vy.size && ry.size) return setsIntersectJS(vy, ry);
+  return false;
+}
+
+function typesCompatJS(vt, rt) {
+  if (vt && vt.length && rt && rt.length) return vt.some(t => rt.includes(t));
+  return true;
+}
+
+function reconcileFilledVacanciesJS(anns) {
+  const confirmedBySchool = new Map();
+  const unfilledBySchool = new Map();
+
+  for (const a of anns) {
+    const skey = normSchoolMatchKeyJS(a.city, a.school);
+    if (!skey) continue;
+    const title = a.title || "";
+    const body = a.snippet || "";
+    const dtMs = parseIsoDayMsJS(a.date);
+    const sy = semYearSetsJS(a.sems, title, a.date);
+    const rno = extractRoundNoJS(title);
+
+    if (JS_UNFILLED_SIGNAL_RE.test(title)) {
+      if (!unfilledBySchool.has(skey)) unfilledBySchool.set(skey, []);
+      unfilledBySchool.get(skey).push({
+        dtMs, exact: sy.exact, years: sy.years, types: a.types || [], round: rno,
+        subjects: new Set(extractConcreteSubjectsJS(title)),
+      });
+    }
+
+    if (!a.is_result || !JS_ADMISSION_RESULT_RE.test(title)) continue;
+    const isFullClose = JS_FULL_CLOSE_RE.test(title) || JS_FULL_CLOSE_RE.test(body);
+    const titleUnf = JS_UNFILLED_SIGNAL_RE.test(title);
+    const bodyUnf = JS_UNFILLED_SIGNAL_RE.test(body);
+    const bodyAdm = JS_ADMIT_CONFIRM_RE.test(title) || JS_ADMIT_CONFIRM_RE.test(body);
+
+    const admSubjs = new Set();
+    const unfSubjs = new Set();
+    for (const rawClause of (title + "\n" + body).split(/[\n。；;]+/)) {
+      const c = rawClause.trim();
+      if (!c) continue;
+      const cs = extractConcreteSubjectsJS(c);
+      if (!cs.length) continue;
+      const cUnf = JS_UNFILLED_SIGNAL_RE.test(c);
+      const cAdm = JS_ADMIT_CONFIRM_RE.test(c) || (JS_ADMISSION_RESULT_RE.test(c) && !cUnf);
+      if (cUnf && !cAdm) cs.forEach(s => unfSubjs.add(s));
+      else if (cAdm && !cUnf) cs.forEach(s => admSubjs.add(s));
+    }
+    if (!admSubjs.size && !titleUnf && !bodyUnf) {
+      extractConcreteSubjectsJS(title).forEach(s => admSubjs.add(s));
+    }
+    if ((titleUnf || bodyUnf) && !admSubjs.size && !bodyAdm && !isFullClose) continue;
+    if (titleUnf && !admSubjs.size && !isFullClose) continue;
+
+    if (!confirmedBySchool.has(skey)) confirmedBySchool.set(skey, []);
+    confirmedBySchool.get(skey).push({
+      ann: a, title, url: a.url || "", dateStr: a.date || "", dtMs,
+      exact: sy.exact, years: sy.years, types: a.types || [], round: rno,
+      isKinder: !!a.is_kinder, isTsw: title.includes("教學支援"),
+      admSubjs, unfSubjs, isFullClose,
+    });
+  }
+
+  const DAY_MS = 86400000;
+  for (const v of anns) {
+    if (v.is_result || v.filled_status) continue;
+    const skey = normSchoolMatchKeyJS(v.city, v.school);
+    const cands = confirmedBySchool.get(skey);
+    if (!cands || !cands.length) continue;
+
+    const vTitle = v.title || "";
+    const vDtMs = parseIsoDayMsJS(v.date);
+    const vsy = semYearSetsJS(v.sems, vTitle, v.date);
+    const vRound = extractRoundNoJS(vTitle);
+    const vIsKinder = !!v.is_kinder;
+    const vIsTsw = vTitle.includes("教學支援");
+    const vSubjs = new Set(extractConcreteSubjectsJS(vTitle + " " + (v.snippet || "")));
+    const unfEvts = unfilledBySchool.get(skey) || [];
+
+    let best = null;
+    for (const r of cands) {
+      if (r.ann === v || (r.url && v.url && r.url === v.url)) continue;
+      if (vIsKinder !== r.isKinder) continue;
+      if (vIsTsw !== r.isTsw) continue;
+      if (!semCompatJS(vsy.exact, vsy.years, r.exact, r.years)) continue;
+      if (!typesCompatJS(v.types, r.types)) continue;
+      if (vRound !== null && r.round !== null && vRound !== r.round) continue;
+
+      let dayDiff = null;
+      if (vDtMs !== null && r.dtMs !== null) {
+        dayDiff = Math.round((r.dtMs - vDtMs) / DAY_MS);
+        if (dayDiff < -1 || dayDiff > 120) continue;
+      } else if (vRound === null && !(vSubjs.size && r.admSubjs.size)) {
+        continue;
+      }
+
+      let reopened = false;
+      if (r.dtMs !== null) {
+        for (const u of unfEvts) {
+          if (u.dtMs === null || u.dtMs <= r.dtMs) continue;
+          if (!semCompatJS(vsy.exact, vsy.years, u.exact, u.years)) continue;
+          if (!typesCompatJS(v.types, u.types)) continue;
+          if (vRound !== null && u.round !== null && vRound !== u.round) continue;
+          if (vSubjs.size && u.subjects.size && !setsIntersectJS(vSubjs, u.subjects)) continue;
+          reopened = true;
+          break;
+        }
+      }
+      if (reopened) continue;
+
+      let status = "", matchedSubjs = [], priority = 0;
+      if (vSubjs.size && r.admSubjs.size) {
+        const hit = [...vSubjs].filter(s => r.admSubjs.has(s) && !r.unfSubjs.has(s)).sort();
+        if (!hit.length) continue;
+        matchedSubjs = hit;
+        if (hit.length >= vSubjs.size || r.isFullClose) { status = "filled"; priority = 400; }
+        else { status = "partial"; priority = 250; }
+      } else if (r.admSubjs.size && !vSubjs.size) {
+        if ((vRound !== null && vRound === r.round) || r.isFullClose || (dayDiff !== null && dayDiff >= 0 && dayDiff <= 45)) {
+          matchedSubjs = [...r.admSubjs].sort().slice(0, 6);
+          status = r.isFullClose ? "filled" : "partial";
+          priority = status === "filled" ? 300 : 200;
+        } else continue;
+      } else {
+        if (vSubjs.size && setsIntersectJS(vSubjs, r.unfSubjs)) continue;
+        const sameRound = vRound !== null && r.round !== null && vRound === r.round;
+        const tightWin = vRound === null && r.round === null && dayDiff !== null && dayDiff >= 0 && dayDiff <= 35;
+        if (sameRound || r.isFullClose || tightWin) {
+          status = "filled";
+          matchedSubjs = vSubjs.size <= 3 ? [...vSubjs].sort().slice(0, 4) : [];
+          priority = sameRound ? 350 : (r.isFullClose ? 320 : 180);
+        } else continue;
+      }
+
+      const dOrd = r.dtMs || 0;
+      if (!best || priority > best.priority || (priority === best.priority && dOrd > best.dOrd)) {
+        best = {priority, dOrd, status, matchedSubjs, r};
+      }
+    }
+
+    if (best) {
+      v.filled_status = best.status;
+      v.filled_subjects = best.matchedSubjs;
+      v.filled_by_date = best.r.dateStr;
+      v.filled_by_title = best.r.title;
+      v.filled_by_url = best.r.url;
+    }
+  }
+}
+
 async function boot() {
   const [schoolsArr, annsArr] = await Promise.all([
     decompressB64Json(SCHOOLS_GZ_B64),
     decompressB64Json(ANNS_GZ_B64)
   ]);
   ALL_SCHOOLS = schoolsArr;
-  ALL_ANNS = annsArr.map(r => ({
-    city: r[0],
-    levels: r[1] ? r[1].split("/") : [],
-    ownership: r[2],
-    school: r[3],
-    school_url: r[4],
-    types: r[5] ? r[5].split("/") : [],
-    sems: r[6] ? r[6].split(",") : [],
-    date: r[7],
-    title: r[8],
-    url: r[9],
-    src: r[10],
-    is_result: !!r[11],
-    is_kinder: !!r[12],
-    snippet: r[13] || "",
-    pdf_text: r[14] || "",
-    atts: Array.isArray(r[15]) ? r[15] : [],
-    conf_grade: r[16] || "",
-    conf_score: r[17] || 0,
-    multi_src: r[18] || 1,
-    freshness: r[19] || "recent",
-    origin_ver: Array.isArray(r[20]) ? (r[20][2] || "") : "",
-    upgraded_by: Array.isArray(r[20]) ? (r[20][3] || "") : ""
-  }));
+  let hasBackendFilled = false;
+  const parsedAnns = [];
+  for (const r of annsArr) {
+    const rawTitle = String(r[8] || "");
+    const compactTitle = rawTitle.replace(/\s+/g, "");
+    if (CLIENT_HARD_EXCLUDE_RE.test(rawTitle) || CLIENT_HARD_EXCLUDE_RE.test(compactTitle)) continue;
+    const fm = Array.isArray(r[21]) ? r[21] : null;
+    if (fm && fm[0]) hasBackendFilled = true;
+    let isRes = !!r[11];
+    if (!isRes && CLIENT_RESULT_EXTRA_RE.test(compactTitle) && !CLIENT_ACTIVE_CONT_RE.test(compactTitle)) {
+      isRes = true;
+    }
+    parsedAnns.push({
+      city: r[0],
+      levels: r[1] ? r[1].split("/") : [],
+      ownership: r[2],
+      school: r[3],
+      school_url: r[4],
+      types: r[5] ? r[5].split("/") : [],
+      sems: r[6] ? r[6].split(",") : [],
+      date: r[7],
+      title: rawTitle,
+      url: r[9],
+      src: r[10],
+      is_result: isRes,
+      is_kinder: !!r[12],
+      snippet: r[13] || "",
+      pdf_text: r[14] || "",
+      atts: Array.isArray(r[15]) ? r[15] : [],
+      conf_grade: r[16] || "",
+      conf_score: r[17] || 0,
+      multi_src: r[18] || 1,
+      freshness: r[19] || "recent",
+      origin_ver: Array.isArray(r[20]) ? (r[20][2] || "") : "",
+      upgraded_by: Array.isArray(r[20]) ? (r[20][3] || "") : "",
+      filled_status: fm ? (fm[0] || "") : "",
+      filled_subjects: fm && Array.isArray(fm[1]) ? fm[1] : [],
+      filled_by_date: fm ? (fm[2] || "") : "",
+      filled_by_title: fm ? (fm[3] || "") : "",
+      filled_by_url: fm ? (fm[4] || "") : ""
+    });
+  }
+  ALL_ANNS = parsedAnns;
+  if (!hasBackendFilled) {
+    reconcileFilledVacanciesJS(ALL_ANNS);
+  }
 
   const byCity = {};
   for (const s of ALL_SCHOOLS) {
@@ -1560,8 +1865,16 @@ def gzip_b64(obj) -> str:
 def build() -> None:
     from datetime import datetime as _dt
 
+    from scraper.data_migrator import upgrade_and_reconcile_announcements
+    from scraper.models import Announcement
+    from scraper.version import APP_VERSION_TAG
+
     schools_raw = json.loads((DATA_DIR / "schools.json").read_text(encoding="utf-8"))
-    anns_raw = json.loads((DATA_DIR / "precrawled_announcements.json").read_text(encoding="utf-8"))
+    anns_loaded = [Announcement.from_dict(x) for x in json.loads((DATA_DIR / "precrawled_announcements.json").read_text(encoding="utf-8"))]
+    anns_reconciled, _rep = upgrade_and_reconcile_announcements(
+        anns_loaded, source_version_hint=APP_VERSION_TAG, force_reclassify=False
+    )
+    anns_raw = [a.to_dict() for a in anns_reconciled]
     summary_path = DATA_DIR / "precrawled_summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
 
@@ -1611,8 +1924,8 @@ def build() -> None:
                 out.append([str(x.get("name") or "附加檔案")[:70], str(x.get("url"))])
         return out
 
-    anns_compact = [
-        [
+    def _pack_row(a: dict) -> list:
+        row = [
             a.get("city", ""),
             "/".join(a.get("levels") or []),
             a.get("ownership", ""),
@@ -1641,11 +1954,20 @@ def build() -> None:
                 str(a.get("first_seen_at") or "")[:10],
             ],
         ]
-        for a in anns_raw
-    ]
+        f_stat = str(a.get("filled_status") or "").strip()
+        if f_stat:
+            row.append([
+                f_stat,
+                list(a.get("filled_subjects") or [])[:6],
+                str(a.get("filled_by_date") or ""),
+                str(a.get("filled_by_title") or "")[:80],
+                str(a.get("filled_by_url") or ""),
+            ])
+        return row
+
+    anns_compact = [_pack_row(a) for a in anns_raw]
 
     from scraper.curriculum import CURRICULUM_GROUPS, SUBJECT_SYNONYMS
-    from scraper.version import APP_VERSION_TAG
 
     html_doc = (
         HTML_TEMPLATE

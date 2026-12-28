@@ -314,7 +314,7 @@ def upgrade_and_reconcile_announcements(
     對整批公告執行「非教甄雜訊清除 ＋ 跨版本無損升級 ＋ 雙階段嚴格去重 ＋ 動態分層統計」。
     適用於：啟動本機遷移、手動校驗按鈕、以及推播 GitHub 前的線上／線下融合。
     """
-    from .classifier import HARD_EXCLUDE_RE, is_teacher_recruitment_text
+    from .classifier import HARD_EXCLUDE_RE, is_teacher_recruitment_text, reconcile_filled_vacancies
 
     now_iso = _now_iso()
     upgraded_count = 0
@@ -322,9 +322,14 @@ def upgrade_and_reconcile_announcements(
     valid_anns: List[Announcement] = []
     for a in anns:
         t_clean = clean_announcement_title(a.title or "")
+        t_nospace = re.sub(r"\s+", "", t_clean)
         check_txt = t_clean if len(t_clean) >= 6 else f"{t_clean} {a.snippet or ''}"
         strict = a.source_type != "portal"
-        if HARD_EXCLUDE_RE.search(t_clean) or not is_teacher_recruitment_text(check_txt, strict_action=strict):
+        if (
+            HARD_EXCLUDE_RE.search(t_clean)
+            or HARD_EXCLUDE_RE.search(t_nospace)
+            or not is_teacher_recruitment_text(check_txt, strict_action=strict)
+        ):
             dropped_non_teacher += 1
             continue
         if _reclassify_single(
@@ -338,6 +343,9 @@ def upgrade_and_reconcile_announcements(
         valid_anns.append(a)
 
     reconciled, dedup_stats = two_stage_reconcile_dedup(valid_anns)
+
+    # 放榜核對：以抓到的錄取／甄選結果公告交叉比對先前招考公告，標記「已招滿／部分已招滿」
+    filled_stats = reconcile_filled_vacancies(reconciled)
 
     # 合併後再次確定動態分層（確保跨來源補齊日期或學期後分層精準）
     tier_counts = {"active": 0, "recent": 0, "archive": 0}
@@ -381,6 +389,8 @@ def upgrade_and_reconcile_announcements(
         "dedup_removed": int(dedup_stats.get("total_duplicates_removed") or 0),
         "dropped_non_teacher": dropped_non_teacher,
         "dropped_invalid": int(dedup_stats.get("dropped_invalid") or 0),
+        "filled_count": int(filled_stats.get("filled_count") or 0),
+        "partial_filled_count": int(filled_stats.get("partial_count") or 0),
         "tier_counts": tier_counts,
         "origin_versions": dict(origin_counter.most_common(10)),
         "upgraded_from_versions": dict(upgraded_from_counter.most_common(10)),

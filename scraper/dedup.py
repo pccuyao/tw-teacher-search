@@ -306,6 +306,26 @@ def merge_announcement_pair(base: Announcement, inc: Announcement) -> Announceme
     if u_cands:
         merged.upgraded_by_version = max(u_cands, key=_ver_tuple)
 
+    # 單調合併放榜核對已招滿標記（filled > partial > ""）
+    _f_rank = {"": 0, "partial": 1, "filled": 2}
+    bf = str(getattr(base, "filled_status", "") or "")
+    inf = str(getattr(inc, "filled_status", "") or "")
+    if _f_rank.get(inf, 0) > _f_rank.get(bf, 0):
+        merged.filled_status = inf
+        merged.filled_by_title = inc.filled_by_title
+        merged.filled_by_url = inc.filled_by_url
+        merged.filled_by_date = inc.filled_by_date
+    elif _f_rank.get(bf, 0) > 0:
+        merged.filled_status = bf
+        merged.filled_by_title = base.filled_by_title or inc.filled_by_title
+        merged.filled_by_url = base.filled_by_url or inc.filled_by_url
+        merged.filled_by_date = base.filled_by_date or inc.filled_by_date
+    f_subjs = list(getattr(base, "filled_subjects", None) or [])
+    for s in getattr(inc, "filled_subjects", None) or []:
+        if s and s not in f_subjs:
+            f_subjs.append(s)
+    merged.filled_subjects = f_subjs
+
     # 透傳保留未來版本新增之未知欄位（primary 優先覆蓋同名鍵，絕不遺失）
     merged_extra: Dict[str, object] = {}
     if isinstance(secondary.extra_fields, dict):

@@ -133,6 +133,11 @@ HARD_EXCLUDE_RE = re.compile(
     r"榮獲[^。]{0,20}(?:佳作|特優|優等|第一名|第二名|第三名|金牌|銀牌|銅牌)|"
     r"學生.*甄選|新生.*甄選|轉學.*簡章|社團.*甄選|獎學金|比賽|競賽|家長會|校慶|運動會|冬令營|夏令營|"
     r"校長(?:候用|甄選|遴選)|主任(?:候用|甄選)|候用校長|候用主任|"
+    r"商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|"
+    r"教學支援(?:工作)?人員[^。]{0,18}(?:認證|培訓|研習)|"
+    r"本土語(?:言)?(?:教學支援)?(?:工作)?人員[^。]{0,18}(?:認證|培訓)|"
+    r"(?:認證計畫|認證簡章|資格認證)(?:簡章)?|"
+    r"徵才管道宣導|教學檔案[^。]{0,12}甄選|"
     r"課後照顧(?:班|服務人員)|課照班|安親班|育樂營)"
 )
 
@@ -157,8 +162,8 @@ RESULT_NOTICE_RE = re.compile(
     r"複試名單|初試名單|進入複選名單|初審合格名單|合格名單|資格審查名單|參加甄試名單|應試名單|筆試名單|"
     r"參加(?:甄選|甄試)?名冊|報名名冊|資格審查名冊|"
     r"應考順序|應試順序|口試順序|試教順序|面試順序|甄選順序|報到順序|順序表|"
-    r"試場平面圖|試場配置|試場分配|試場位置|考場平面圖|考場配置|考場分配|座位表|試場規則|"
-    r"應考注意事項|應試須知|考生(?:應試)?須知|甄選注意事項|報到須知|"
+    r"試場平面圖|試場配置|試場分配|試場位置(?:圖)?|考場平面圖|考場配置|考場分配|考場位置(?:圖)?|座位表|試場規則|"
+    r"應考注意事項|應試須知|考生(?:應試)?須知|甄選注意事項|複試注意事項|報到須知|"
     r"口試時間表|試教時間表|試教[、及與]?口試時間|"
     r"停止後續(?:招考|甄選))"
 )
@@ -648,7 +653,7 @@ def is_teacher_recruitment_text(text: str, strict_action: bool = True) -> bool:
         return False
     if NAV_MENU_EXACT_RE.match(nt):
         return False
-    if HARD_EXCLUDE_RE.search(nt):
+    if HARD_EXCLUDE_RE.search(nt) or HARD_EXCLUDE_RE.search(re.sub(r"\s+", "", nt)):
         return False
 
     explicit_teacher = bool(
@@ -990,6 +995,8 @@ def classify_and_score(ann: Announcement, query: SearchQuery) -> Tuple[bool, Ann
         return False, ann
     if min_c == "B" and ann.confidence_grade not in ("A", "B"):
         return False, ann
+    if getattr(query, "exclude_filled", False) and getattr(ann, "filled_status", "") == "filled":
+        return False, ann
 
     sem_score = 0.0
     if query.semester:
@@ -1072,3 +1079,343 @@ def classify_and_score(ann: Announcement, query: SearchQuery) -> Tuple[bool, Ann
     trust_bonus = 5.0 if ann.confidence_grade == "A" else (2.0 if ann.confidence_grade == "B" else 0.0)
     ann.relevance_score = round(max(0.0, type_score + sem_score + subj_score + kw_score + body_bonus + trust_bonus - penalty), 2)
     return True, ann
+
+
+# ---------------------------------------------------------------------------
+# 12. 放榜／錄取公告與招考簡章交叉核對引擎（自動標記「已招滿／部分已招滿」，v5.23）
+# ---------------------------------------------------------------------------
+ADMISSION_RESULT_RE = re.compile(
+    r"(?:錄取名單|錄取名冊|錄取清冊|錄取公告|錄取人員|錄取結果|正備取名單|報到名單|"
+    r"正取(?:及|與)?備取(?:人員)?名單|甄選結果|甄試結果|招考結果|結果公告|放榜|榜單|"
+    r"足額錄取|停止後續(?:招考|甄選))"
+)
+FULL_CLOSE_RE = re.compile(r"(?:足額錄取|停止後續(?:招考|甄選)|已全數錄取|已招滿|全額錄取)")
+UNFILLED_SIGNAL_RE = re.compile(
+    r"(?:無人(?:員)?報[名考]|無人(?:員)?應試|無人(?:員)?錄取|均從缺|全部從缺|皆從缺|從缺|未達錄取標準|無人達錄取標準|"
+    r"尚有缺額|續辦第|續招|進行第\s*[一二三四五六七八九十\d]+\s*[招次階]|開放第\s*[一二三四五六七八九十\d]+\s*[招次階]|"
+    r"繼續辦理)"
+)
+ADMIT_CONFIRM_RE = re.compile(
+    r"(?:足額錄取|停止後續(?:招考|甄選)|正取\s*(?!從缺|無人|無\b)[：:1-9一二三四五六七八九\u4e00-\u9fff]|"
+    r"正取\s*\d+\s*名|錄取\s*[1-9一二三四五六七八九]\s*名|錄取名單如下)"
+)
+_ROUND_NO_RE = re.compile(r"第\s*([一二三四五六七八九十\d]{1,3})\s*次(?!公告)")
+_CN_NUM_MAP = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_BROAD_SUBJ_KEYS = {
+    "自然", "社會", "普通", "藝術", "藝能科", "綜合活動", "健體", "科技", "本土語",
+    "國語", "英語", "視覺藝術", "美術", "表演藝術", "資訊科技", "資訊科", "動力機械", "設計", "餐飲", "海事", "農藝",
+}
+_CONCRETE_SUBJECT_KEYS: List[str] = [
+    k for k in SUBJECT_SYNONYMS.keys()
+    if k not in _BROAD_SUBJ_KEYS and not k.endswith("群")
+]
+
+
+def _parse_cn_or_digit_int(raw: str) -> Optional[int]:
+    s = normalize_text(raw or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    if s == "十":
+        return 10
+    if "十" in s:
+        parts = s.split("十", 1)
+        tens = _CN_NUM_MAP.get(parts[0], 1) if parts[0] else 1
+        ones = _CN_NUM_MAP.get(parts[1], 0) if parts[1] else 0
+        return tens * 10 + ones
+    return _CN_NUM_MAP.get(s)
+
+
+def _extract_round_no(title: str) -> Optional[int]:
+    m = _ROUND_NO_RE.search(normalize_text(title or ""))
+    return _parse_cn_or_digit_int(m.group(1)) if m else None
+
+
+def _norm_school_match_key(city: str, school_name: str) -> str:
+    c = normalize_text(city or "").replace("台", "臺").strip()
+    s = normalize_text(school_name or "").replace("台", "臺").strip()
+    if not s or s in ("(詳公告)", "未知學校"):
+        return ""
+    s = re.sub(r"\s+", "", s)
+    s = s.replace("國民中小學", "國中小").replace("國民中學", "國中").replace("國民小學", "國小")
+    s = s.replace("高級中等學校", "高中").replace("高級中學", "高中")
+    s = re.sub(r"^(?:[\u4e00-\u9fff]{2,3}[縣市])?(?:[\u4e00-\u9fff]{1,4}[區鄉鎮市])?(?:國立|市立|縣立|私立|財團法人|立)+", "", s)
+    return f"{c}|{s.lower()}" if s else ""
+
+
+def _extract_concrete_subjects(text: str) -> List[str]:
+    if not text:
+        return []
+    prepared = _prepare_text_for_subject_match(normalize_text(text)).lower()
+    found: List[str] = []
+    for key in _CONCRETE_SUBJECT_KEYS:
+        syns = SUBJECT_SYNONYMS.get(key) or [key]
+        if any(normalize_text(term).lower() in prepared for term in syns):
+            found.append(key)
+    return found
+
+
+def _sem_year_sets(sems: List[str], title: str, pub_date: str) -> Tuple[set, set]:
+    exact = {s for s in (sems or []) if re.match(r"^\d{2,3}-[12]$", str(s or ""))}
+    years = {int(s.split("-")[0]) for s in exact}
+    for s in (sems or []):
+        m = re.match(r"^(\d{2,3})", str(s or ""))
+        if m:
+            years.add(int(m.group(1)))
+    for m in re.findall(r"(1[01]\d)\s*學?年", normalize_text(title or "")):
+        years.add(int(m))
+    if not years and re.match(r"^\d{4}-\d{2}-\d{2}$", pub_date or ""):
+        y = int(pub_date[:4]) - 1911
+        mo = int(pub_date[5:7])
+        years.add(y if mo >= 4 else y - 1)
+    return exact, years
+
+
+def _parse_iso_date_safe(d: str) -> Optional[_dt.date]:
+    if not d or not re.match(r"^\d{4}-\d{2}-\d{2}$", d.strip()):
+        return None
+    try:
+        return _dt.date.fromisoformat(d.strip())
+    except ValueError:
+        return None
+
+
+def _sem_compatible(v_exact: set, v_years: set, r_exact: set, r_years: set) -> bool:
+    if v_exact and r_exact:
+        return bool(v_exact & r_exact)
+    if v_years and r_years:
+        return bool(v_years & r_years)
+    return False
+
+
+def _types_compatible(v_types: List[str], r_types: List[str]) -> bool:
+    vt = {t for t in (v_types or []) if t}
+    rt = {t for t in (r_types or []) if t}
+    if vt and rt:
+        return bool(vt & rt)
+    return True
+
+
+def reconcile_filled_vacancies(anns: List[Announcement]) -> Dict[str, int]:
+    """
+    將已抓到的「放榜／錄取名單／甄選結果」公告與同校先前發布的招考公告交叉核對，
+    自動為已補滿缺額的招考公告加上 `filled_status`（"filled" / "partial"）、
+    `filled_subjects` 及對應放榜公告資訊（`filled_by_title` / `filled_by_url` / `filled_by_date`）。
+    嚴格排除「無人報名／從缺／僅試場順序表／僅成績查詢」等非錄取公告，避免誤標已招滿。
+    """
+    # 1. 重置待重算狀態（確保冪等，若後來出現續招公告可正確更新）
+    for a in anns:
+        a.filled_status = ""
+        a.filled_subjects = []
+        a.filled_by_title = ""
+        a.filled_by_url = ""
+        a.filled_by_date = ""
+
+    # 2. 按學校分組蒐集「確認放榜錄取」與「無人報名／續招」事件
+    confirmed_by_school: Dict[str, List[Dict]] = {}
+    unfilled_by_school: Dict[str, List[Dict]] = {}
+
+    for a in anns:
+        skey = _norm_school_match_key(a.city, a.school_name)
+        if not skey:
+            continue
+        title = clean_announcement_title(a.title or "")
+        body = normalize_text(f"{a.snippet or ''}\n{(a.body_text or '')[:1500]}")
+        dt_obj = _parse_iso_date_safe(a.published_date)
+        exact_s, yrs = _sem_year_sets(a.semesters, title, a.published_date)
+        rno = _extract_round_no(title)
+
+        # 記錄「無人報名／從缺／續招」事件，用以避免過早放榜誤標後續仍在續招之缺額
+        if UNFILLED_SIGNAL_RE.search(title):
+            unfilled_by_school.setdefault(skey, []).append({
+                "date": dt_obj,
+                "exact": exact_s,
+                "years": yrs,
+                "types": list(a.recruit_types or []),
+                "round": rno,
+                "subjects": set(_extract_concrete_subjects(title)),
+            })
+
+        if not a.is_result_notice:
+            continue
+        if not ADMISSION_RESULT_RE.search(title):
+            continue
+
+        is_full_close = bool(FULL_CLOSE_RE.search(title) or FULL_CLOSE_RE.search(body))
+        title_unfilled = bool(UNFILLED_SIGNAL_RE.search(title))
+        body_unfilled = bool(UNFILLED_SIGNAL_RE.search(body))
+        body_admit = bool(ADMIT_CONFIRM_RE.search(title) or ADMIT_CONFIRM_RE.search(body))
+
+        # 逐句解析內文，區分各科別為「正取錄取」或「從缺／無人報名」
+        admitted_subjs: set = set()
+        unfilled_subjs: set = set()
+        for clause in re.split(r"[\n。；;]+", f"{title}\n{body}"):
+            c = clause.strip()
+            if not c:
+                continue
+            c_subjs = _extract_concrete_subjects(c)
+            if not c_subjs:
+                continue
+            c_unf = bool(UNFILLED_SIGNAL_RE.search(c))
+            c_adm = bool(ADMIT_CONFIRM_RE.search(c)) or (
+                bool(ADMISSION_RESULT_RE.search(c)) and not c_unf
+            )
+            if c_unf and not c_adm:
+                unfilled_subjs.update(c_subjs)
+            elif c_adm and not c_unf:
+                admitted_subjs.update(c_subjs)
+
+        if not admitted_subjs and not title_unfilled and not body_unfilled:
+            admitted_subjs.update(_extract_concrete_subjects(title))
+
+        # 若標題或內文僅表示無人報名／從缺，且未確認任何正取錄取，絕不標記為已招滿
+        if (title_unfilled or body_unfilled) and not admitted_subjs and not body_admit and not is_full_close:
+            continue
+        if title_unfilled and not admitted_subjs and not is_full_close:
+            continue
+
+        confirmed_by_school.setdefault(skey, []).append({
+            "ann": a,
+            "title": title,
+            "url": a.url or "",
+            "date_str": a.published_date or "",
+            "date": dt_obj,
+            "exact": exact_s,
+            "years": yrs,
+            "types": list(a.recruit_types or []),
+            "round": rno,
+            "is_kinder": bool(a.is_kindergarten),
+            "is_tsw": "教學支援" in title,
+            "admitted_subjs": admitted_subjs,
+            "unfilled_subjs": unfilled_subjs,
+            "is_full_close": is_full_close,
+        })
+
+    # 3. 逐一核對非放榜招考公告
+    filled_count = 0
+    partial_count = 0
+
+    for v in anns:
+        if v.is_result_notice:
+            continue
+        skey = _norm_school_match_key(v.city, v.school_name)
+        cands = confirmed_by_school.get(skey)
+        if not cands:
+            continue
+
+        v_title = clean_announcement_title(v.title or "")
+        v_dt = _parse_iso_date_safe(v.published_date)
+        v_exact, v_years = _sem_year_sets(v.semesters, v_title, v.published_date)
+        v_round = _extract_round_no(v_title)
+        v_is_kinder = bool(v.is_kindergarten)
+        v_is_tsw = "教學支援" in v_title
+        v_subjs = set(_extract_concrete_subjects(f"{v_title} {v.snippet or ''}"))
+        unfilled_evts = unfilled_by_school.get(skey) or []
+
+        best_match: Optional[Tuple[int, str, List[str], Dict]] = None
+
+        for r in cands:
+            if r["ann"] is v or (r["url"] and v.url and r["url"] == v.url):
+                continue
+            if v_is_kinder != r["is_kinder"]:
+                continue
+            if v_is_tsw != r["is_tsw"]:
+                continue
+            if not _sem_compatible(v_exact, v_years, r["exact"], r["years"]):
+                continue
+            if not _types_compatible(v.recruit_types, r["types"]):
+                continue
+
+            # 若雙方皆有「第N次」則必須一致
+            if v_round is not None and r["round"] is not None and v_round != r["round"]:
+                continue
+
+            # 時間順序核對：放榜日須 >= 招考公告日（容許跨站同步 -1 天，上限 120 天）
+            day_diff: Optional[int] = None
+            if v_dt and r["date"]:
+                day_diff = (r["date"] - v_dt).days
+                if day_diff < -1 or day_diff > 120:
+                    continue
+            elif v_round is None and not (v_subjs and r["admitted_subjs"]):
+                continue
+
+            # 若該放榜日之後還有同校、同次別／同科別的「無人報名／續招」事件，代表尚未招滿
+            superseded_by_reopen = False
+            if r["date"]:
+                for u in unfilled_evts:
+                    if not u["date"] or u["date"] <= r["date"]:
+                        continue
+                    if not _sem_compatible(v_exact, v_years, u["exact"], u["years"]):
+                        continue
+                    if not _types_compatible(v.recruit_types, u["types"]):
+                        continue
+                    if v_round is not None and u["round"] is not None and v_round != u["round"]:
+                        continue
+                    if v_subjs and u["subjects"] and not (v_subjs & u["subjects"]):
+                        continue
+                    superseded_by_reopen = True
+                    break
+            if superseded_by_reopen:
+                continue
+
+            status = ""
+            matched_subjs: List[str] = []
+            priority = 0
+
+            if v_subjs and r["admitted_subjs"]:
+                hit = (v_subjs & r["admitted_subjs"]) - r["unfilled_subjs"]
+                if not hit:
+                    continue
+                matched_subjs = sorted(hit)
+                if v_subjs <= hit or r["is_full_close"]:
+                    status = "filled"
+                    priority = 400
+                else:
+                    status = "partial"
+                    priority = 250
+            elif r["admitted_subjs"] and not v_subjs:
+                if (v_round is not None and v_round == r["round"]) or r["is_full_close"] or (day_diff is not None and 0 <= day_diff <= 45):
+                    matched_subjs = sorted(r["admitted_subjs"])[:6]
+                    status = "filled" if r["is_full_close"] else "partial"
+                    priority = 300 if status == "filled" else 200
+                else:
+                    continue
+            else:
+                # 放榜標題未列單科（如「第9次第5招代理教師甄選錄取名單」附 PDF）
+                if v_subjs and (v_subjs & r["unfilled_subjs"]):
+                    continue
+                same_round = v_round is not None and r["round"] is not None and v_round == r["round"]
+                tight_window = (
+                    v_round is None
+                    and r["round"] is None
+                    and day_diff is not None
+                    and 0 <= day_diff <= 35
+                )
+                if same_round or r["is_full_close"] or tight_window:
+                    status = "filled"
+                    matched_subjs = sorted(v_subjs)[:4] if len(v_subjs) <= 3 else []
+                    priority = 350 if same_round else (320 if r["is_full_close"] else 180)
+                else:
+                    continue
+
+            # 同等級優先取最新放榜公告
+            date_ord = r["date"].toordinal() if r["date"] else 0
+            cand_rank = (priority, date_ord)
+            if best_match is None or cand_rank > (best_match[0], best_match[3]["date"].toordinal() if best_match[3]["date"] else 0):
+                best_match = (priority, status, matched_subjs, r)
+
+        if best_match is not None:
+            _, status, matched_subjs, r = best_match
+            v.filled_status = status
+            v.filled_subjects = matched_subjs
+            v.filled_by_title = r["title"]
+            v.filled_by_url = r["url"]
+            v.filled_by_date = r["date_str"]
+            if status == "filled":
+                filled_count += 1
+            elif status == "partial":
+                partial_count += 1
+
+    return {"filled_count": filled_count, "partial_count": partial_count}
+
