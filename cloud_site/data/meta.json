@@ -4,10 +4,10 @@
   "schema_version": 2,
   "classifier_version": "2026.12.v5.15",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-28 17:42 (UTC+8)",
-  "updated_iso": "2026-12-28T17:42:45+08:00",
-  "updated_epoch": 1798450965,
-  "data_hash": "9c2cd2733d0fe02e",
+  "crawled_at": "2026-12-28 17:58 (UTC+8)",
+  "updated_iso": "2026-12-28T17:58:17+08:00",
+  "updated_epoch": 1798451897,
+  "data_hash": "512c4d64f7cb8a31",
   "update_note": "本機獨立定時推播（每 15 分鐘｜共 11838 筆公告）",
   "updated_by": "local-scheduled(15m)",
   "total_schools": 3901,
@@ -34,6 +34,16 @@
   "announcements_gz_kb": 1430.5,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-28 17:58",
+      "app": "v5.15",
+      "schema": 2,
+      "cls": "2026.12.v5.15",
+      "total": 11838,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-scheduled(15m)"
+    },
     {
       "at": "2026-12-28 17:42",
       "app": "v5.15",
@@ -116,16 +126,6 @@
     },
     {
       "at": "2026-12-28 16:38",
-      "app": "v5.15",
-      "schema": 2,
-      "cls": "2026.12.v5.15",
-      "total": 11812,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
-    },
-    {
-      "at": "2026-12-28 16:22",
       "app": "v5.15",
       "schema": 2,
       "cls": "2026.12.v5.15",
