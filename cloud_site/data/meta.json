@@ -4,18 +4,18 @@
   "schema_version": 3,
   "classifier_version": "2026.12.v5.23",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-29 11:03 (UTC+8)",
-  "updated_iso": "2026-12-29T11:03:38+08:00",
-  "updated_epoch": 1798513418,
-  "data_hash": "318a578415afed0d",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 11763 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-29 11:10 (UTC+8)",
+  "updated_iso": "2026-12-29T11:10:18+08:00",
+  "updated_epoch": 1798513818,
+  "data_hash": "a3a43138b86f1d03",
+  "update_note": "本機即時監視推播（新增 11 筆、更新 6 筆｜總計 11772 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 11763,
-  "active_announcements": 7292,
-  "filled_announcements": 2270,
+  "total_announcements": 11772,
+  "active_announcements": 7300,
+  "filled_announcements": 2273,
   "tier_counts": {
-    "active": 9211,
+    "active": 9220,
     "recent": 1059,
     "archive": 1493
   },
@@ -24,18 +24,28 @@
     "v5.15": 270,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1540,
+  "sem_115_2_count": 1550,
   "schools_with_announcements": 1716,
   "covered_cities": 22,
-  "grade_a_count": 4077,
-  "grade_b_count": 6622,
+  "grade_a_count": 4086,
+  "grade_b_count": 6623,
   "grade_a_pct": 34.7,
   "dated_pct": 89.1,
   "body_pct": 41.0,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1455.8,
+  "announcements_gz_kb": 1458.1,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-29 11:10",
+      "app": "v5.23",
+      "schema": 3,
+      "cls": "2026.12.v5.23",
+      "total": 11772,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-29 11:03",
       "app": "v5.23",
@@ -125,16 +135,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-scheduled(15m)"
-    },
-    {
-      "at": "2026-12-29 09:33",
-      "app": "v5.23",
-      "schema": 3,
-      "cls": "2026.12.v5.23",
-      "total": 11752,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-watch(scheduled)"
     }
   ]
 }
