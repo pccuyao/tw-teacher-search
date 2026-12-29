@@ -4,18 +4,18 @@
   "schema_version": 3,
   "classifier_version": "2026.12.v5.23",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-29 15:45 (UTC+8)",
-  "updated_iso": "2026-12-29T15:45:36+08:00",
-  "updated_epoch": 1798530336,
-  "data_hash": "2f3b191643e7e38a",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 11843 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-29 15:59 (UTC+8)",
+  "updated_iso": "2026-12-29T15:59:22+08:00",
+  "updated_epoch": 1798531162,
+  "data_hash": "174b73b4b506308c",
+  "update_note": "本機即時監視推播（新增 9 筆、更新 6 筆｜總計 11852 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 11843,
-  "active_announcements": 7347,
-  "filled_announcements": 2285,
+  "total_announcements": 11852,
+  "active_announcements": 7354,
+  "filled_announcements": 2286,
   "tier_counts": {
-    "active": 9290,
+    "active": 9299,
     "recent": 1059,
     "archive": 1494
   },
@@ -24,18 +24,28 @@
     "v5.15": 270,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1611,
+  "sem_115_2_count": 1617,
   "schools_with_announcements": 1734,
   "covered_cities": 22,
-  "grade_a_count": 4159,
+  "grade_a_count": 4168,
   "grade_b_count": 6622,
-  "grade_a_pct": 35.1,
+  "grade_a_pct": 35.2,
   "dated_pct": 89.1,
-  "body_pct": 41.3,
+  "body_pct": 41.4,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1476.6,
+  "announcements_gz_kb": 1478.4,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-29 15:59",
+      "app": "v5.23",
+      "schema": 3,
+      "cls": "2026.12.v5.23",
+      "total": 11852,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-29 15:45",
       "app": "v5.23",
@@ -125,16 +135,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-watch(scheduled)"
-    },
-    {
-      "at": "2026-12-29 14:17",
-      "app": "v5.23",
-      "schema": 3,
-      "cls": "2026.12.v5.23",
-      "total": 11804,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
     }
   ]
 }
