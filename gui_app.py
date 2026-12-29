@@ -50,6 +50,7 @@ from scraper.body_fetcher import (
     enrich_announcements_with_body,
     enrich_announcements_with_pdfs,
     is_dirty_k12ea_body,
+    is_homepage_or_root_url,
 )
 from scraper.change_tracker import (
     ChangeTracker,
@@ -338,12 +339,18 @@ def _base_tag_pool(anns: List[Announcement]) -> List[Announcement]:
     tagged: List[Announcement] = []
     for a in anns:
         copy = Announcement.from_dict(a.to_dict())
-        # 自動修復舊快取中誤抓 hr.k12ea.gov.tw 導覽列／搜尋選單／XOOPS 側邊欄的汙染內文
-        if copy.body_text and is_dirty_k12ea_body(copy.body_text):
+        # 自動修復舊快取中誤抓入口網／校網首頁／側邊欄／搜尋表單的汙染內文
+        if is_homepage_or_root_url(copy.url, copy.school_url):
             copy.body_text = ""
             copy.body_fetched = False
-        if copy.snippet and is_dirty_k12ea_body(copy.snippet):
-            copy.snippet = ""
+            if copy.snippet and is_dirty_k12ea_body(copy.snippet):
+                copy.snippet = ""
+        else:
+            if copy.body_text and is_dirty_k12ea_body(copy.body_text):
+                copy.body_text = ""
+                copy.body_fetched = False
+            if copy.snippet and is_dirty_k12ea_body(copy.snippet):
+                copy.snippet = ""
         # 僅有共用列表頁（如 hr.k12ea.gov.tw/ptst/JobVacancy/Index）且內文僅為列表摘要時，不標記已爬內文
         if _is_shared_list_url(copy.url) and (copy.body_text or "").strip() == (copy.snippet or "").strip():
             copy.body_text = ""

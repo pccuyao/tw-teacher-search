@@ -168,6 +168,26 @@ def _resolve_href(base_url: str, href: str) -> str:
         return ""
 
 
+_ONCLICK_URL_RE = re.compile(
+    r"""(?:MM_openBrWindow|window\.open|openWin(?:dow)?|location\.href\s*=)\s*\(?\s*['"]([^'"]+)['"]""",
+    re.I,
+)
+
+
+def _extract_onclick_url(a, base_url: str) -> str:
+    """解析舊型校網（如士林高商）以 href='#' 搭配 onclick=\"MM_openBrWindow('https://...', ...)\" 開啟詳情頁的真實網址。"""
+    for attr in ("onclick", "href", "data-url", "data-href"):
+        val = (a.get(attr) or "").strip()
+        if not val:
+            continue
+        m = _ONCLICK_URL_RE.search(val)
+        if m:
+            cand = _resolve_href(base_url, m.group(1))
+            if cand:
+                return cand
+    return ""
+
+
 def extract_announcements_from_html(
     html: str,
     page_url: str,
@@ -192,6 +212,8 @@ def extract_announcements_from_html(
             continue
 
         full_url = _resolve_href(page_url, a["href"])
+        if not full_url:
+            full_url = _extract_onclick_url(a, page_url)
         if not full_url:
             full_url = page_url
         # 若連結直接指回首頁且標題極短，多為導覽按鈕而非實際公告

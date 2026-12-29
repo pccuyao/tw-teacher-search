@@ -328,7 +328,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.23）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.24）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -802,7 +802,7 @@ async function fetchMeta() {
 }
 
 const DOMAIN_BEFORE_PAREN_RE = /(?:綜合活動|健康與體育|健體|自然與生活科技|自然科學|社會|科技|藝術與人文|藝術|語文|數學|生活)(?:領域)?(?=\s*[（(])/g;
-const NON_SUBJECT_NOISE_RE = /(?:輔導室|輔導處|輔導組|輔導團|課後輔導|課業輔導|學習輔導|生活輔導|補救教學輔導|資訊組|資訊群組|資訊網|資訊公開|資訊安全|資訊中心|網站資訊|最新資訊|聯絡資訊|報名資訊|相關資訊|本站資訊|行政資訊|教育資訊|地理位置|地理環境|交通位置|體育組|體育館|體育場|健康中心|健康教育中心|健康聲明|健康檢查|健康管理|身心健康|心理健康|物理治療(?:師)?|歷史沿革|歷史紀錄|瀏覽歷史|自然人憑證|大自然|美術館|音樂廳)/g;
+const NON_SUBJECT_NOISE_RE = /(?:輔導室|輔導處|輔導組|輔導團|課後輔導|課業輔導|學習輔導|生活輔導|補救教學輔導|資訊組|資訊群組|資訊網|資訊公開|資訊安全|資訊中心|網站資訊|最新資訊|聯絡資訊|報名資訊|相關資訊|本站資訊|行政資訊|教育資訊|地理位置|地理環境|交通位置|體育組|體育館|體育場|健康中心|健康教育中心|健康聲明|健康檢查|健康管理|身心健康|心理健康|物理治療(?:師)?|歷史沿革|歷史紀錄|瀏覽歷史|自然人憑證|大自然|美術館|音樂廳|音樂會|音樂節|音樂劇|音樂比賽|音樂競賽|管樂團|管樂隊|國樂團|弦樂團|公民營(?:機構|企業|事業)?|現代公民|數位公民|世界公民|公民素養|好公民)/g;
 
 function prepareTextForSubjectMatch(text) {
   if (!text) return "";
@@ -1902,6 +1902,24 @@ function reconcileFilledVacanciesJS(anns) {
   }
 }
 
+const CLIENT_DIRTY_SNIP_RE = /(?:側邊欄選單\s*主要選單|教育處公告-進階查詢|行政組織架構\s*交通資訊\s*網頁郵件|風樓跫音\s*新風樓剪影|網站導覽\s*最新公告\s*今日午餐|今日午餐\s*網站導覽|主旨標題字串查詢：|總訪客數：|自動登出倒數：|左邊區域內容|右邊區域內容)/;
+const CLIENT_SNIP_DATE_RE = /(?:202[3-7]|11[2-6])[-/.]\d{1,2}[-/.]\d{1,2}/g;
+const CLIENT_SNIP_LIST_HINT_RE = /(?:重要公告|榮譽榜|最新消息|進階查詢|More\.\.\.|網站導覽|行政組織架構)/;
+
+function isDirtySnippetJS(snip, url, schoolUrl) {
+  if (!snip) return false;
+  if (CLIENT_DIRTY_SNIP_RE.test(snip)) return true;
+  if (snip.includes("跳到主要內容區塊") && snip.includes("網站導覽") && (snip.includes("首頁 >") || snip.includes("行政單位"))) return true;
+  const dates = new Set(snip.match(CLIENT_SNIP_DATE_RE) || []);
+  if (dates.size >= 4 && CLIENT_SNIP_LIST_HINT_RE.test(snip)) return true;
+  if (url && schoolUrl) {
+    const nu = String(url).toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "");
+    const ns = String(schoolUrl).toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "");
+    if (nu && ns && nu === ns && (dates.size >= 2 || CLIENT_SNIP_LIST_HINT_RE.test(snip))) return true;
+  }
+  return false;
+}
+
 async function loadCloudData(isReload = false) {
   setLoadProgress(10, isReload ? "⏳ 步驟 1/3：讀取最新資料庫版本資訊..." : "⏳ 步驟 1/3：連線讀取雲端版本資訊...", true);
   const meta = await fetchMeta();
@@ -1942,6 +1960,8 @@ async function loadCloudData(isReload = false) {
     if (!isRes && CLIENT_RESULT_EXTRA_RE.test(compactTitle) && !CLIENT_ACTIVE_CONT_RE.test(compactTitle)) {
       isRes = true;
     }
+    const rawSnip = r[13] || "";
+    const cleanSnip = isDirtySnippetJS(rawSnip, r[9], r[4]) ? "" : rawSnip;
     parsedAnns.push({
       city: r[0],
       levels: r[1] ? r[1].split("/") : [],
@@ -1956,7 +1976,7 @@ async function loadCloudData(isReload = false) {
       src: r[10],
       is_result: isRes,
       is_kinder: !!r[12],
-      snippet: r[13] || "",
+      snippet: cleanSnip,
       pdf_text: r[14] || "",
       atts: Array.isArray(r[15]) ? r[15] : [],
       conf_grade: r[16] || "",

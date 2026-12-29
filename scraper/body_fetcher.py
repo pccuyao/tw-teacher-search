@@ -130,7 +130,58 @@ DIRTY_K12EA_MARKERS = (
     "雲端校務系統",
     "線上差勤管理系統",
     "學生服裝儀容規定",
+    "側邊欄選單 主要選單",
+    "教育處公告-進階查詢",
+    "行政組織架構 交通資訊 網頁郵件",
+    "風樓跫音 新風樓剪影",
+    "網站導覽 最新公告 今日午餐",
+    "今日午餐 網站導覽",
+    "主旨標題字串查詢： 承辦人字串查詢：",
 )
+
+_MULTI_NEWS_DATE_RE = re.compile(r"(?:202[3-7]|11[2-6])[-/.]\d{1,2}[-/.]\d{1,2}")
+_HOMEPAGE_LIST_HINT_RE = re.compile(r"(?:重要公告|榮譽榜|最新消息|進階查詢|More\.\.\.|網站導覽|行政組織架構)")
+_ROOT_INDEX_PATHS = frozenset({
+    "",
+    "/index.php",
+    "/index.html",
+    "/index.htm",
+    "/index.aspx",
+    "/index.asp",
+    "/default.aspx",
+    "/default.asp",
+    "/default.htm",
+    "/default.html",
+    "/home",
+    "/main",
+})
+
+
+def _norm_host_path(url: str) -> Tuple[str, str, str]:
+    p = urlparse((url or "").strip())
+    host = (p.netloc or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    path = (p.path or "").lower().rstrip("/")
+    query = (p.query or "").strip()
+    return host, path, query
+
+
+def is_homepage_or_root_url(url: str, school_url: str = "") -> bool:
+    """判斷網址是否直接指向校網首頁或無查詢參數的根目錄索引頁（不可當作單則公告詳情頁抓取）。"""
+    u = (url or "").strip()
+    if not u:
+        return True
+    uh, up, uq = _norm_host_path(u)
+    if not uh:
+        return True
+    if school_url:
+        sh, sp, sq = _norm_host_path(school_url)
+        if sh and uh == sh and up == sp and uq == sq:
+            return True
+    if not uq and up in _ROOT_INDEX_PATHS:
+        return True
+    return False
 
 _HR_DETAIL_LABELS = (
     "刊登日期",
@@ -165,10 +216,19 @@ _HR_BOILERPLATE_RE = re.compile(
 
 
 def is_dirty_k12ea_body(text: str) -> bool:
-    """偵測內文是否誤抓到 hr.k12ea.gov.tw 等入口網的導覽列、訪客數或列表搜尋下拉選單。"""
+    """偵測內文是否誤抓到入口網／校網首頁／側邊欄選單／進階查詢表單或多則無關公告列表。"""
     if not text:
         return False
-    return any(m in text for m in DIRTY_K12EA_MARKERS)
+    if any(m in text for m in DIRTY_K12EA_MARKERS):
+        return True
+    head = text[:1200]
+    if "跳到主要內容區塊" in head and "網站導覽" in head and ("首頁 >" in head or "行政單位" in head):
+        return True
+    # 若單則內文開頭 1200 字內出現 4 個以上不同日期且含首頁／榮譽榜／重要公告等列表特徵，代表抓到全站公告列表而非單筆詳情
+    dates = set(_MULTI_NEWS_DATE_RE.findall(head))
+    if len(dates) >= 4 and _HOMEPAGE_LIST_HINT_RE.search(head):
+        return True
+    return False
 
 
 def clean_portal_chrome_text(text: str) -> str:
@@ -440,10 +500,12 @@ def extract_html_body_and_attachments(
     pdf_links = [(lbl, u) for _, lbl, u in pdf_candidates[:2]]
 
     body_text = clean_portal_chrome_text(search_root.get_text(" ", strip=True))
+    if is_dirty_k12ea_body(body_text):
+        body_text = ""
     if attach_texts:
         attach_str = " 【附件】" + " / ".join(attach_texts[:8])
         if attach_str not in body_text:
-            body_text = f"{body_text}{attach_str}"
+            body_text = f"{body_text}{attach_str}".strip()
 
     return body_text[:MAX_BODY_CHARS], pdf_links, attachments[:8]
 
@@ -515,11 +577,13 @@ def _is_fetchable_detail_url(ann: Announcement) -> bool:
     url = (ann.url or "").strip()
     if not url or not url.lower().startswith(("http://", "https://")):
         return False
-    # 若公告網址只是共用列表頁（如 104.tn.edu.tw/Jlist.aspx）或直接等於校網首頁，無需重複抓取
-    if ann.school_url and url.rstrip("/") == ann.school_url.rstrip("/"):
+    # 若公告網址只是共用列表頁或直接指向校網首頁／根目錄索引頁（忽略 http/https 與 www 差異），嚴禁當作單筆內文抓取
+    if is_homepage_or_root_url(url, ann.school_url):
         return False
     ul = url.lower()
     if "104.tn.edu.tw/jlist.aspx" in ul:
+        return False
+    if "ilcmain.ilc.edu.tw/search" in ul:
         return False
     parsed = urlparse(url)
     path = (parsed.path or "").lower()
