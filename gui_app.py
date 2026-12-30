@@ -51,6 +51,7 @@ from scraper.body_fetcher import (
     enrich_announcements_with_pdfs,
     is_dirty_k12ea_body,
     is_homepage_or_root_url,
+    strip_post_nav_tail,
 )
 from scraper.change_tracker import (
     ChangeTracker,
@@ -346,11 +347,15 @@ def _base_tag_pool(anns: List[Announcement]) -> List[Announcement]:
             if copy.snippet and is_dirty_k12ea_body(copy.snippet):
                 copy.snippet = ""
         else:
-            if copy.body_text and is_dirty_k12ea_body(copy.body_text):
-                copy.body_text = ""
-                copy.body_fetched = False
-            if copy.snippet and is_dirty_k12ea_body(copy.snippet):
-                copy.snippet = ""
+            if copy.body_text:
+                copy.body_text = strip_post_nav_tail(copy.body_text)
+                if is_dirty_k12ea_body(copy.body_text):
+                    copy.body_text = ""
+                    copy.body_fetched = False
+            if copy.snippet:
+                copy.snippet = strip_post_nav_tail(copy.snippet)
+                if is_dirty_k12ea_body(copy.snippet):
+                    copy.snippet = ""
         # 僅有共用列表頁（如 hr.k12ea.gov.tw/ptst/JobVacancy/Index）且內文僅為列表摘要時，不標記已爬內文
         if _is_shared_list_url(copy.url) and (copy.body_text or "").strip() == (copy.snippet or "").strip():
             copy.body_text = ""

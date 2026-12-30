@@ -105,6 +105,23 @@ CHROME_CSS_SELECTORS = (
     ".search-box",
     ".search-form",
     "#searchForm",
+    ".post_nav",
+    ".post_nav_list",
+    ".prev_news",
+    ".next_news",
+    ".post-navigation",
+    ".nav-links",
+    ".nav-previous",
+    ".nav-next",
+    ".prev-next",
+    ".related-posts",
+    ".related-news",
+    ".other-news",
+    ".more-news",
+    "#related-posts",
+    ".article-nav",
+    ".news-nav",
+    "aside",
 )
 
 # 台灣政府／國教署入口網與 XOOPS 校網側邊欄汙染特徵
@@ -214,6 +231,21 @@ _HR_BOILERPLATE_RE = re.compile(
     re.I,
 )
 
+# 校網 WordPress / CMS 單篇公告頁尾「上一篇／下一篇／相關公告」殘留（如陽明高中、南湖高中 .post_nav 區塊）
+_POST_NAV_DATE_TAIL_RE = re.compile(r"\s*【202\d-\d{2}-\d{2}】.*?(?=\s*【附件】|\s*【簡章PDF內文】|$)", re.S)
+_POST_NAV_LABEL_TAIL_RE = re.compile(r"\s*(?:上一[則篇]|下一[則篇]|相關(?:文章|公告|消息))\s*[：:].*?(?=\s*【附件】|\s*【簡章PDF內文】|$)", re.S)
+
+
+def strip_post_nav_tail(text: str) -> str:
+    """移除單篇公告尾端混入的「上一篇／下一篇（【YYYY-MM-DD】...）」其他無關校網公告，避免誤中表藝／國防／歷史等科別。"""
+    if not text:
+        return ""
+    s = text
+    if any(k in s for k in ("公告內容", "相關附件", "檔案大小", "新視窗開啟檔案", "校園公告", "點閱次數")):
+        s = _POST_NAV_DATE_TAIL_RE.sub("", s)
+    s = _POST_NAV_LABEL_TAIL_RE.sub("", s)
+    return re.sub(r"\s+", " ", s).strip()
+
 
 def is_dirty_k12ea_body(text: str) -> bool:
     """偵測內文是否誤抓到入口網／校網首頁／側邊欄選單／進階查詢表單或多則無關公告列表。"""
@@ -232,11 +264,12 @@ def is_dirty_k12ea_body(text: str) -> bool:
 
 
 def clean_portal_chrome_text(text: str) -> str:
-    """移除殘留於回退全文中的政府網站通用頁首／頁尾與無障礙跳轉雜訊。"""
+    """移除殘留於回退全文中的政府網站通用頁首／頁尾、無障礙跳轉與上一篇／下一篇導覽雜訊。"""
     if not text:
         return ""
     cleaned = _HR_BOILERPLATE_RE.sub(" ", text)
     cleaned = re.sub(r"(?:^|\s):::(?:\s|$)", " ", cleaned)
+    cleaned = strip_post_nav_tail(cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 

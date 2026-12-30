@@ -314,7 +314,7 @@ def upgrade_and_reconcile_announcements(
     對整批公告執行「非教甄雜訊清除 ＋ 跨版本無損升級 ＋ 雙階段嚴格去重 ＋ 動態分層統計」。
     適用於：啟動本機遷移、手動校驗按鈕、以及推播 GitHub 前的線上／線下融合。
     """
-    from .body_fetcher import is_dirty_k12ea_body, is_homepage_or_root_url
+    from .body_fetcher import is_dirty_k12ea_body, is_homepage_or_root_url, strip_post_nav_tail
     from .classifier import HARD_EXCLUDE_RE, is_teacher_recruitment_text, reconcile_filled_vacancies
 
     now_iso = _now_iso()
@@ -324,18 +324,22 @@ def upgrade_and_reconcile_announcements(
     for a in anns:
         t_clean = clean_announcement_title(a.title or "")
         t_nospace = re.sub(r"\s+", "", t_clean)
-        # 清除舊快取中誤抓校網首頁／側邊欄／搜尋表單的汙染內文與摘錄（如士林高商首頁、基隆校網側邊欄）
+        # 清除舊快取中誤抓校網首頁／側邊欄／搜尋表單／上一篇下一篇導覽的汙染內文與摘錄
         if is_homepage_or_root_url(a.url, a.school_url):
             a.body_text = ""
             a.body_fetched = False
             if a.snippet and is_dirty_k12ea_body(a.snippet):
                 a.snippet = ""
         else:
-            if a.body_text and is_dirty_k12ea_body(a.body_text):
-                a.body_text = ""
-                a.body_fetched = False
-            if a.snippet and is_dirty_k12ea_body(a.snippet):
-                a.snippet = ""
+            if a.body_text:
+                a.body_text = strip_post_nav_tail(a.body_text)
+                if is_dirty_k12ea_body(a.body_text):
+                    a.body_text = ""
+                    a.body_fetched = False
+            if a.snippet:
+                a.snippet = strip_post_nav_tail(a.snippet)
+                if is_dirty_k12ea_body(a.snippet):
+                    a.snippet = ""
         check_txt = t_clean if len(t_clean) >= 6 else f"{t_clean} {a.snippet or ''}"
         strict = a.source_type != "portal"
         if (

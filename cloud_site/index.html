@@ -328,7 +328,7 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.24）</h1>
+      <h1>🎓 全台灣公私立教師甄選搜尋器（雲端靜態查詢版 v5.25）</h1>
       <div class="sub-info" id="headerSub">正在載入最新教甄資料庫（重新整理網頁即可讀取最新推送資料）...</div>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1658,7 +1658,7 @@ function downloadListTxt() {
 
 // v5.23 前端即時雜訊淨化（商借教師／本土語認證計畫簡章／非招考雜訊）與放榜交叉核對已招滿引擎
 const CLIENT_HARD_EXCLUDE_RE = /(?:商借教師|徵聘商借|專案商借|商借人員|借調教師|教師借調|商借公立[^。]{0,12}教師|教學支援(?:工作)?人員[^。]{0,18}(?:認證|培訓|研習)|本土語(?:言)?(?:教學支援)?(?:工作)?人員[^。]{0,18}(?:認證|培訓)|(?:認證計畫|認證簡章|資格認證)(?:簡章)?|徵才管道宣導|教學檔案[^。]{0,12}甄選|性別平等教育議題融入教學教案|教案(?:設計|徵選|甄選|徵件|比賽|競賽|評選|徵集)|藝術才能班[^。]{0,30}(?:招生|鑑定|術科測驗))/;
-const CLIENT_RESULT_EXTRA_RE = /(?:錄取名冊|錄取清冊|應考順序|應試順序|順序表|試場平面圖|考場平面圖|試場位置(?:圖)?|考場位置(?:圖)?|複試注意事項|成績查詢|成績公告|報名名冊|參加(?:甄選|甄試)?名冊)/;
+const CLIENT_RESULT_EXTRA_RE = /(?:錄取名冊|錄取清冊|應考順序|應試順序|順序表|試場平面圖|考場平面圖|試場位置(?:圖)?|考場位置(?:圖)?|複試注意事項|複選注意事項|成績查詢|成績公告|各科成績結果|成績結果|成績清冊|甄試人員成績|甄選人員成績|參加(?:甄選|甄試)人員名單|甄試名單公告|甄選名單公告|口試名單|試教名單|(?:初試|複試|正備取)?備取遞補名單|遞補名單|分發結果名單|分發作業名單|審查(?:作業)?通過名單|是否(?:辦理)?初[試選]科目|試教範圍|筆試範圍|命題範圍|報名名冊|參加(?:甄選|甄試)?名冊|(?:應考(?:人員)?|應試(?:人員)?|考生|甄選|甄試|招考|初試|複試|初選|複選|口試|試教|面試|筆試|報到|分發|考場|試場)\s*[】\]）)]*\s*(?:注意事項|須知|位置圖|分布))/;
 const CLIENT_ACTIVE_CONT_RE = /(?:暨(?:續辦|續招|辦理|公告第|第\s*[一二三四五六七八九十\d]+\s*[次階])|續辦第|續招|開放第.*報名|受理第.*報名|缺額公告|賡續辦理|下次招聘|繼續辦理.*(?:招考|甄選)|及第\s*[一二三四五六七八九十\d]+\s*次(?:招考|甄選)?(?:簡章|公告))/;
 const JS_ADMISSION_RESULT_RE = /(?:錄取名單|錄取名冊|錄取清冊|錄取公告|錄取人員|錄取結果|正備取名單|報到名單|正取(?:及|與)?備取(?:人員)?名單|甄選結果|甄試結果|招考結果|結果公告|放榜|榜單|足額錄取|停止後續(?:招考|甄選))/;
 const JS_FULL_CLOSE_RE = /(?:足額錄取|停止後續(?:招考|甄選)|已全數錄取|已招滿|全額錄取)/;
@@ -1906,6 +1906,19 @@ const CLIENT_DIRTY_SNIP_RE = /(?:側邊欄選單\s*主要選單|教育處公告-
 const CLIENT_SNIP_DATE_RE = /(?:202[3-7]|11[2-6])[-/.]\d{1,2}[-/.]\d{1,2}/g;
 const CLIENT_SNIP_LIST_HINT_RE = /(?:重要公告|榮譽榜|最新消息|進階查詢|More\.\.\.|網站導覽|行政組織架構)/;
 
+const CLIENT_POST_NAV_DATE_TAIL_RE = /\s*【202\d-\d{2}-\d{2}】[\s\S]*?(?=\s*【附件】|\s*【簡章PDF內文】|$)/;
+const CLIENT_POST_NAV_LABEL_TAIL_RE = /\s*(?:上一[則篇]|下一[則篇]|相關(?:文章|公告|消息))\s*[：:][\s\S]*?(?=\s*【附件】|\s*【簡章PDF內文】|$)/;
+
+function stripPostNavTailJS(snip) {
+  if (!snip) return "";
+  let s = String(snip);
+  if (/(?:公告內容|相關附件|檔案大小|新視窗開啟檔案|校園公告|點閱次數)/.test(s)) {
+    s = s.replace(CLIENT_POST_NAV_DATE_TAIL_RE, "");
+  }
+  s = s.replace(CLIENT_POST_NAV_LABEL_TAIL_RE, "");
+  return s.replace(/\s+/g, " ").trim();
+}
+
 function isDirtySnippetJS(snip, url, schoolUrl) {
   if (!snip) return false;
   if (CLIENT_DIRTY_SNIP_RE.test(snip)) return true;
@@ -1960,7 +1973,7 @@ async function loadCloudData(isReload = false) {
     if (!isRes && CLIENT_RESULT_EXTRA_RE.test(compactTitle) && !CLIENT_ACTIVE_CONT_RE.test(compactTitle)) {
       isRes = true;
     }
-    const rawSnip = r[13] || "";
+    const rawSnip = stripPostNavTailJS(r[13] || "");
     const cleanSnip = isDirtySnippetJS(rawSnip, r[9], r[4]) ? "" : rawSnip;
     parsedAnns.push({
       city: r[0],
