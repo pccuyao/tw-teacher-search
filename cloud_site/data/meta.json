@@ -4,12 +4,12 @@
   "schema_version": 3,
   "classifier_version": "2026.12.v5.24",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-31 02:48 (UTC+8)",
-  "updated_iso": "2026-12-31T02:48:07+08:00",
-  "updated_epoch": 1798656487,
-  "data_hash": "21c095a2c5b007c5",
-  "update_note": "本機即時監視推播（新增 134 筆、更新 19 筆｜總計 12033 筆）",
-  "updated_by": "local-watch(scheduled)",
+  "crawled_at": "2026-12-31 02:59 (UTC+8)",
+  "updated_iso": "2026-12-31T02:59:47+08:00",
+  "updated_epoch": 1798657187,
+  "data_hash": "8cc800e7dc3d31a3",
+  "update_note": "本機獨立定時推播（每 15 分鐘｜共 12033 筆公告）",
+  "updated_by": "local-scheduled(15m)",
   "total_schools": 3901,
   "total_announcements": 12033,
   "active_announcements": 7486,
@@ -37,6 +37,16 @@
   "announcements_gz_kb": 1503.1,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-31 02:59",
+      "app": "v5.24",
+      "schema": 3,
+      "cls": "2026.12.v5.24",
+      "total": 12033,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-scheduled(15m)"
+    },
     {
       "at": "2026-12-31 02:48",
       "app": "v5.24",
@@ -119,16 +129,6 @@
     },
     {
       "at": "2026-12-31 00:51",
-      "app": "v5.24",
-      "schema": 3,
-      "cls": "2026.12.v5.24",
-      "total": 11910,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
-    },
-    {
-      "at": "2026-12-31 00:35",
       "app": "v5.24",
       "schema": 3,
       "cls": "2026.12.v5.24",
