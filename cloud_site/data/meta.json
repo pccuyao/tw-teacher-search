@@ -4,18 +4,18 @@
   "schema_version": 3,
   "classifier_version": "2026.12.v5.24",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-31 13:57 (UTC+8)",
-  "updated_iso": "2026-12-31T13:57:51+08:00",
-  "updated_epoch": 1798696671,
-  "data_hash": "232ee414654e029c",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 12116 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-31 14:15 (UTC+8)",
+  "updated_iso": "2026-12-31T14:15:17+08:00",
+  "updated_epoch": 1798697717,
+  "data_hash": "608a31a6ee51485b",
+  "update_note": "本機即時監視推播（新增 5 筆、更新 6 筆｜總計 12121 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 12116,
-  "active_announcements": 7545,
-  "filled_announcements": 2316,
+  "total_announcements": 12121,
+  "active_announcements": 7549,
+  "filled_announcements": 2318,
   "tier_counts": {
-    "active": 9554,
+    "active": 9559,
     "recent": 1064,
     "archive": 1498
   },
@@ -25,18 +25,28 @@
     "v5.23": 197,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1825,
-  "schools_with_announcements": 1763,
+  "sem_115_2_count": 1830,
+  "schools_with_announcements": 1764,
   "covered_cities": 22,
-  "grade_a_count": 4333,
+  "grade_a_count": 4338,
   "grade_b_count": 6704,
   "grade_a_pct": 35.8,
-  "dated_pct": 89.0,
-  "body_pct": 40.8,
+  "dated_pct": 89.1,
+  "body_pct": 40.9,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1526.8,
+  "announcements_gz_kb": 1528.4,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-31 14:15",
+      "app": "v5.24",
+      "schema": 3,
+      "cls": "2026.12.v5.24",
+      "total": 12121,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-31 13:57",
       "app": "v5.24",
@@ -126,16 +136,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-watch(scheduled)"
-    },
-    {
-      "at": "2026-12-31 12:27",
-      "app": "v5.24",
-      "schema": 3,
-      "cls": "2026.12.v5.24",
-      "total": 12100,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-scheduled(15m)"
     }
   ]
 }
