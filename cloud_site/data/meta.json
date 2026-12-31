@@ -4,20 +4,20 @@
   "schema_version": 3,
   "classifier_version": "2026.12.v5.24",
   "min_reader_version": "5.6",
-  "crawled_at": "2026-12-31 16:37 (UTC+8)",
-  "updated_iso": "2026-12-31T16:37:23+08:00",
-  "updated_epoch": 1798706243,
-  "data_hash": "17aaecb016d42a5b",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 12165 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2026-12-31 16:43 (UTC+8)",
+  "updated_iso": "2026-12-31T16:43:16+08:00",
+  "updated_epoch": 1798706596,
+  "data_hash": "ce55f85d87a2d020",
+  "update_note": "本機即時監視推播（新增 8 筆、更新 8 筆｜總計 12171 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 12165,
-  "active_announcements": 7579,
-  "filled_announcements": 2327,
+  "total_announcements": 12171,
+  "active_announcements": 7582,
+  "filled_announcements": 2328,
   "tier_counts": {
-    "active": 9602,
-    "recent": 1065,
-    "archive": 1498
+    "active": 9608,
+    "recent": 1064,
+    "archive": 1499
   },
   "upgraded_from_versions": {
     "v5.11": 11432,
@@ -25,18 +25,28 @@
     "v5.23": 197,
     "legacy(≤v5.12)": 4
   },
-  "sem_115_2_count": 1870,
-  "schools_with_announcements": 1770,
+  "sem_115_2_count": 1876,
+  "schools_with_announcements": 1771,
   "covered_cities": 22,
-  "grade_a_count": 4377,
-  "grade_b_count": 6708,
+  "grade_a_count": 4383,
+  "grade_b_count": 6709,
   "grade_a_pct": 36.0,
   "dated_pct": 89.1,
   "body_pct": 41.1,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1539.6,
+  "announcements_gz_kb": 1541.3,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2026-12-31 16:43",
+      "app": "v5.24",
+      "schema": 3,
+      "cls": "2026.12.v5.24",
+      "total": 12171,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2026-12-31 16:37",
       "app": "v5.24",
@@ -126,16 +136,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-scheduled(15m)"
-    },
-    {
-      "at": "2026-12-31 15:04",
-      "app": "v5.24",
-      "schema": 3,
-      "cls": "2026.12.v5.24",
-      "total": 12138,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-watch(scheduled)"
     }
   ]
 }
