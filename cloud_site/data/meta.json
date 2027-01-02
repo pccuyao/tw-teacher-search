@@ -4,20 +4,20 @@
   "schema_version": 3,
   "classifier_version": "2026.12.v5.24",
   "min_reader_version": "5.6",
-  "crawled_at": "2027-01-03 01:19 (UTC+8)",
-  "updated_iso": "2027-01-03T01:19:37+08:00",
-  "updated_epoch": 1798910377,
-  "data_hash": "f4b9dbd2560a4261",
-  "update_note": "本機獨立定時推播（每 15 分鐘｜共 12248 筆公告）",
-  "updated_by": "local-scheduled(15m)",
+  "crawled_at": "2027-01-03 01:29 (UTC+8)",
+  "updated_iso": "2027-01-03T01:29:33+08:00",
+  "updated_epoch": 1798910973,
+  "data_hash": "aa3b3610238e3d0c",
+  "update_note": "本機即時監視推播（新增 2 筆、更新 5 筆｜總計 12250 筆）",
+  "updated_by": "local-watch(scheduled)",
   "total_schools": 3901,
-  "total_announcements": 12248,
-  "active_announcements": 7629,
-  "filled_announcements": 2352,
+  "total_announcements": 12250,
+  "active_announcements": 7630,
+  "filled_announcements": 2353,
   "tier_counts": {
-    "active": 9192,
+    "active": 9193,
     "recent": 1541,
-    "archive": 1515
+    "archive": 1516
   },
   "upgraded_from_versions": {
     "v5.11": 11432,
@@ -28,15 +28,25 @@
   "sem_115_2_count": 1903,
   "schools_with_announcements": 1773,
   "covered_cities": 22,
-  "grade_a_count": 4453,
+  "grade_a_count": 4455,
   "grade_b_count": 6716,
   "grade_a_pct": 36.4,
   "dated_pct": 89.1,
   "body_pct": 41.5,
   "tracked_sites": 775,
-  "announcements_gz_kb": 1563.9,
+  "announcements_gz_kb": 1564.2,
   "schools_gz_kb": 48.6,
   "lineage_log": [
+    {
+      "at": "2027-01-03 01:29",
+      "app": "v5.24",
+      "schema": 3,
+      "cls": "2026.12.v5.24",
+      "total": 12250,
+      "upgraded": 0,
+      "dedup": 0,
+      "by": "local-watch(scheduled)"
+    },
     {
       "at": "2027-01-03 01:19",
       "app": "v5.24",
@@ -126,16 +136,6 @@
       "upgraded": 0,
       "dedup": 0,
       "by": "local-scheduled(15m)"
-    },
-    {
-      "at": "2027-01-02 23:48",
-      "app": "v5.24",
-      "schema": 3,
-      "cls": "2026.12.v5.24",
-      "total": 12246,
-      "upgraded": 0,
-      "dedup": 0,
-      "by": "local-watch(scheduled)"
     }
   ]
 }
