@@ -770,6 +770,7 @@ async def fetch_single_body(
                     if ptxt:
                         ann.pdf_text = ptxt
                         ann.pdf_fetched = True
+                        apply_pdf_vacancy_summary(ann)
                         if not ann.snippet:
                             ann.snippet = ptxt[:260]
                     return ann
@@ -807,9 +808,46 @@ async def fetch_single_body(
                 if ptxt:
                     ann.pdf_text = ptxt
                     ann.pdf_fetched = True
+                    apply_pdf_vacancy_summary(ann)
     except Exception:
         pass
     return ann
+
+
+def apply_pdf_vacancy_summary(ann: Announcement) -> bool:
+    """
+    從已解析的簡章 PDF 內文精準抽出『真實教職類別』與『真實招考科別』摘要（排除法規條文與加分證明雜訊），
+    寫入 ann.snippet 與 ann.body_text（標記【簡章PDF核對】），讓一般查詢、線上靜態站與 Webhook 都能直接命中！
+    """
+    if not ann or not (ann.pdf_text or "").strip() or ann.is_result_notice:
+        return False
+    from .classifier import extract_pdf_vacancy_facts
+
+    v_types, v_subjs, summary_tag = extract_pdf_vacancy_facts(ann.pdf_text)
+    if not summary_tag:
+        return False
+
+    changed = False
+    if v_types:
+        # 若 PDF 明確指出為代理／代課／兼課，自動修正原標題未寫類別而被誤歸的「獨招」
+        if "獨招" in (ann.recruit_types or []) and "獨招" not in v_types:
+            ann.recruit_types = list(v_types)
+            changed = True
+        else:
+            for t in v_types:
+                if t not in (ann.recruit_types or []):
+                    ann.recruit_types.append(t)
+                    changed = True
+
+    if "【簡章PDF核對】" not in (ann.snippet or ""):
+        base_snip = (ann.snippet or "").strip()
+        ann.snippet = f"{summary_tag}｜{base_snip}"[:320] if base_snip else summary_tag
+        changed = True
+    if "【簡章PDF核對】" not in (ann.body_text or ""):
+        base_body = (ann.body_text or "").strip()
+        ann.body_text = f"{summary_tag}\n{base_body}"[:MAX_BODY_CHARS] if base_body else summary_tag
+        changed = True
+    return changed
 
 
 async def enrich_announcements_with_body(
@@ -879,6 +917,76 @@ async def enrich_announcements_with_body(
 
     results = await asyncio.gather(*(_one(a) for a in targets))
     return sum(results)
+
+
+async def enrich_missing_subject_pdfs(
+    engine: PoliteHttpEngine,
+    anns: List[Announcement],
+    max_pdfs: int = 25,
+    max_pages: int = 2,
+    on_progress: Optional[Callable[[int, int, int], None]] = None,
+    should_cancel: Optional[Callable[[], bool]] = None,
+) -> dict:
+    """
+    智慧條件式 PDF 自動補齊（v5.26）：
+    僅針對「標題與網頁內文未標註科別（或未明標代理／代課類別）、且為現行有效簡章、並附有 PDF 檔案」的公告，
+    快速下載解析第 1 份簡章 PDF 前 2 頁，抽取出真實科別與類別寫入【簡章PDF核對】摘要。
+    不拖慢整體爬取速度，卻能精準補抓像鳳新高中「只寫在簡章 PDF 內的音樂科代理缺」。
+    """
+    from .classifier import needs_smart_pdf_enrichment
+
+    candidates: List[Tuple[Announcement, List[Tuple[str, str]]]] = []
+    for a in anns:
+        if not needs_smart_pdf_enrichment(a):
+            continue
+        links = _pick_pdf_urls_from_announcement(a)
+        if links:
+            candidates.append((a, links[:1]))
+
+    # 優先處理最新發布的現行招考公告
+    candidates.sort(key=lambda pair: pair[0].published_date or "", reverse=True)
+    targets = candidates[:max_pdfs] if max_pdfs > 0 else candidates
+    total = len(targets)
+    if total == 0:
+        return {"candidates": 0, "parsed_ok": 0, "enriched": 0}
+
+    done = 0
+    parsed_ok = 0
+    enriched = 0
+    worker_sem = asyncio.Semaphore(max(1, min(getattr(engine, "_max_concurrency", 10), 10)))
+    host_sems: dict[str, asyncio.Semaphore] = {}
+
+    async def _one(a: Announcement, pdf_links: List[Tuple[str, str]]) -> None:
+        nonlocal done, parsed_ok, enriched
+        if should_cancel and should_cancel():
+            return
+        host = urlparse(pdf_links[0][1]).netloc.lower()
+        hsem = host_sems.setdefault(host, asyncio.Semaphore(2))
+        async with hsem:
+            async with worker_sem:
+                if should_cancel and should_cancel():
+                    return
+                try:
+                    pres = await asyncio.wait_for(
+                        engine.fetch(pdf_links[0][1], allow_url_healing=False, check_robots=False),
+                        timeout=9.0,
+                    )
+                    if pres.status == CrawlStatus.OK and pres.raw_bytes[:5] == b"%PDF-" and len(pres.raw_bytes) <= 8 * 1024 * 1024:
+                        ptxt = extract_pdf_text(pres.raw_bytes, max_pages=max_pages)
+                        if ptxt:
+                            a.pdf_text = ptxt
+                            a.pdf_fetched = True
+                            parsed_ok += 1
+                            if apply_pdf_vacancy_summary(a):
+                                enriched += 1
+                except Exception:
+                    pass
+        done += 1
+        if on_progress:
+            on_progress(done, total, enriched)
+
+    await asyncio.gather(*(_one(a, links) for a, links in targets))
+    return {"candidates": total, "parsed_ok": parsed_ok, "enriched": enriched}
 
 
 async def enrich_announcements_with_pdfs(

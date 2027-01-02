@@ -49,6 +49,7 @@ from pydantic import BaseModel
 from scraper.body_fetcher import (
     enrich_announcements_with_body,
     enrich_announcements_with_pdfs,
+    enrich_missing_subject_pdfs,
     is_dirty_k12ea_body,
     is_homepage_or_root_url,
     strip_post_nav_tail,
@@ -560,6 +561,28 @@ async def _execute_full_crawl(job: CrawlJob) -> None:
                         f"✅ 階段 3/3 完成：成功補齊 {job.bodies_ok}/{cap} 篇詳情內文（耗時 {time.monotonic() - t_b:.1f}s）",
                         "ok",
                     )
+
+                # 階段 3b（v5.26 智慧條件式 PDF 自動補齊）：僅針對「標題與網頁未寫科別或未明標代理類別」之現行簡章解析前 2 頁 PDF
+                if not job.cancel_requested:
+                    t_sp = time.monotonic()
+                    job.phase = "階段 3b：智慧補齊缺科別現行簡章之 PDF 內文..."
+                    sp_rep = await enrich_missing_subject_pdfs(
+                        engine,
+                        RAW_POOL,
+                        max_pdfs=60,
+                        max_pages=2,
+                        should_cancel=lambda: job.cancel_requested,
+                    )
+                    if sp_rep.get("candidates", 0) > 0:
+                        RAW_POOL = _base_tag_pool(RAW_POOL)
+                        POOL_VERSION += 1
+                        FILTER_CACHE.clear()
+                        job.pool_count = len(RAW_POOL)
+                        clog(
+                            "智慧PDF",
+                            f"📑 [智慧條件式 PDF 補齊] 掃描 {sp_rep['candidates']} 份缺科別現行簡章 PDF｜成功解析 {sp_rep['parsed_ok']} 份｜補齊科別／類別 {sp_rep['enriched']} 則（耗時 {time.monotonic() - t_sp:.1f}s）",
+                            "ok" if sp_rep.get("enriched") else "info",
+                        )
 
         # 自動存回本機 JSON 並同步更新增量基準庫，下次可直接增量追蹤（嚴格雙鍵去重 0 重複）
         try:
@@ -1502,7 +1525,22 @@ async def _execute_incremental_scan(
                     engine, delta_items, max_body_fetches=cap, follow_attached_pdfs=False
                 )
                 clog("詳情內文", f"✅ [增量 3/3] 已補齊 {bodies_fetched}/{cap} 則新公告詳情內文", "ok")
-                # 內文補齊後重新分類與評分
+                # 4b. 智慧條件式 PDF 自動補齊（v5.26）：僅針對缺科別／未明標代理之現行新簡章快速解析前 2 頁 PDF
+                if not TRACKER_RT.cancel_requested:
+                    sp_inc = await enrich_missing_subject_pdfs(
+                        engine,
+                        delta_items,
+                        max_pdfs=25,
+                        max_pages=2,
+                        should_cancel=lambda: TRACKER_RT.cancel_requested,
+                    )
+                    if sp_inc.get("candidates", 0) > 0:
+                        clog(
+                            "智慧PDF",
+                            f"📑 [增量智慧 PDF] 補解析 {sp_inc['parsed_ok']}/{sp_inc['candidates']} 份缺科別新簡章 PDF｜成功補齊科別／類別 {sp_inc['enriched']} 則",
+                            "ok" if sp_inc.get("enriched") else "info",
+                        )
+                # 內文與智慧 PDF 補齊後重新分類與評分（讓 Webhook 能直接命中只寫在 PDF 內的科別與代理類別）
                 for i, a in enumerate(new_list):
                     _, new_list[i] = classify_and_score(a, q_none)
                 for i, (a, pt) in enumerate(updated_pairs):

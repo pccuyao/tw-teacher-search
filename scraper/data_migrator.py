@@ -314,7 +314,7 @@ def upgrade_and_reconcile_announcements(
     對整批公告執行「非教甄雜訊清除 ＋ 跨版本無損升級 ＋ 雙階段嚴格去重 ＋ 動態分層統計」。
     適用於：啟動本機遷移、手動校驗按鈕、以及推播 GitHub 前的線上／線下融合。
     """
-    from .body_fetcher import is_dirty_k12ea_body, is_homepage_or_root_url, strip_post_nav_tail
+    from .body_fetcher import apply_pdf_vacancy_summary, is_dirty_k12ea_body, is_homepage_or_root_url, strip_post_nav_tail
     from .classifier import HARD_EXCLUDE_RE, is_teacher_recruitment_text, reconcile_filled_vacancies
 
     now_iso = _now_iso()
@@ -340,6 +340,8 @@ def upgrade_and_reconcile_announcements(
                 a.snippet = strip_post_nav_tail(a.snippet)
                 if is_dirty_k12ea_body(a.snippet):
                     a.snippet = ""
+        if a.pdf_text and not a.is_result_notice:
+            apply_pdf_vacancy_summary(a)
         check_txt = t_clean if len(t_clean) >= 6 else f"{t_clean} {a.snippet or ''}"
         strict = a.source_type != "portal"
         if (

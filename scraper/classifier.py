@@ -166,8 +166,8 @@ RESULT_NOTICE_RE = re.compile(
     r"參加(?:甄選|甄試)?名冊|報名名冊|資格審查名冊|"
     r"應考順序|應試順序|口試順序|試教順序|面試順序|甄選順序|報到順序|順序表|"
     r"試場平面圖|試場配置|試場分配|試場位置(?:圖)?|考場平面圖|考場配置|考場分配|考場位置(?:圖)?|座位表|試場規則|"
-    r"(?:應考(?:人員)?|應試(?:人員)?|考生|甄選|甄試|招考|初試|複試|初選|複選|口試|試教|面試|筆試|報到|分發|考場|試場)\s*[】\]）)]*\s*(?:注意事項|須知|位置圖|分布)|"
-    r"應考注意事項|應試須知|考生(?:應試)?須知|甄選注意事項|複試注意事項|複選注意事項|報到須知|"
+    r"(?:應考(?:人員)?|應試(?:人員)?|考生|甄選|甄試|招考|初試|複試|初選|複選|口試|試教|面試|筆試|報到|分發|考場|試場)\s*[】\]）)]*\s*(?:注意事項|須知|位置圖|分布|事項)|"
+    r"應考注意事項|應試須知|考生(?:應試)?須知|甄選注意事項|複試注意事項|複選注意事項|報到須知|應試事項|應考事項|甄試事項|"
     r"口試時間表|試教時間表|試教[、及與]?口試時間|"
     r"停止後續(?:招考|甄選))"
 )
@@ -781,6 +781,7 @@ _NON_SUBJECT_NOISE_RE = re.compile(
     r"歷史沿革|歷史紀錄|瀏覽歷史|歷史博物館|"
     r"自然人憑證|大自然|"
     r"美術館|音樂廳|音樂會|音樂節|音樂劇|音樂比賽|音樂競賽|管樂團|管樂隊|國樂團|弦樂團|藝起進\s*劇場|"
+    r"(?:音樂|美術|表藝|表演藝術|視聽|理化|生物|電腦|資訊|家政|生活科技|專科)教室|"
     r"公民營(?:機構|企業|事業)?|現代公民|數位公民|世界公民|公民素養|好公民"
     r")"
 )
@@ -1430,4 +1431,122 @@ def reconcile_filled_vacancies(anns: List[Announcement]) -> Dict[str, int]:
                 partial_count += 1
 
     return {"filled_count": filled_count, "partial_count": partial_count}
+
+
+# ---------------------------------------------------------------------------
+# 13. 智慧條件式 PDF 簡章缺額抽取器（v5.26：專門補抓「標題與網頁未寫科別／類別」之現行簡章）
+# ---------------------------------------------------------------------------
+_PDF_LAW_BOILERPLATE_RE = re.compile(
+    r"(?:"
+    r"(?:高級中等以下學校|公立中小學)?兼任[、,，]?代課及代理教師聘任辦法|"
+    r"高級中等以下學校教師評審委員會設置辦法|"
+    r"公立高級中等以下學校教師甄選作業要點|"
+    r"教師法(?:暨其施行細則)?|教育人員任用條例(?:暨其施行細則)?|"
+    r"其他證明文件[^。]{0,90}|"
+    r"(?:如|含)本土語(?:言|文)?[^。)]{0,50}|"
+    r"身心障礙應考人[^。]{0,100}|"
+    r"大陸地區人民[^。]{0,80}|"
+    r"原住民籍身分[^。]{0,80}|"
+    r"12\s*年國民基本教育課程綱要[^。]{0,60}|"
+    r"中等學校(?:任教科別|共同學科)[^。]{0,60}"
+    r")"
+)
+_PDF_VACANCY_ANCHOR_RE = re.compile(
+    r"(?:甄選[^。\n]{0,18}(?:科別|類科|名額|缺額)|招考[^。\n]{0,18}(?:科別|類科|名額|缺額)|"
+    r"代理(?:代課)?教師(?:甄選)?科別|代課教師(?:甄選)?科別|兼任教師(?:甄選)?科別|"
+    r"科別\s*(?:正取|名額|缺額|聘期)|缺額性質|甄選類別與名額|甄選類科與名額)"
+)
+_PDF_TYPE_MAP = (
+    ("代理", re.compile(r"(?:代理教師|長期代理|短期代理|懸缺代理|代理聘期|甄選代理|招考代理|代理\s*\d+\s*名)")),
+    ("代課", re.compile(r"(?:代課教師|鐘點代課|短期代課|甄選代課|招考代課|代課\s*\d+\s*名)")),
+    ("兼課", re.compile(r"(?:兼任教師|兼課教師|外聘(?:術科)?教師|甄選兼任|招考兼任)")),
+    ("獨招", re.compile(r"(?:專任教師甄選|正式教師甄選|甄選專任教師|甄選正式教師)")),
+)
+
+
+def extract_pdf_vacancy_facts(pdf_text: str) -> Tuple[List[str], List[str], str]:
+    """
+    從簡章 PDF 前段文字中，剝除「兼任代課及代理教師聘任辦法」等法規條文與「本土語／雙語加分證書」等無關資格條款，
+    精準擷取該簡章真正招考的教職類別與科別，回傳 (types, subjects, summary_tag)。
+    """
+    if not pdf_text or not pdf_text.strip():
+        return [], [], ""
+
+    raw = normalize_text(pdf_text[:3200])
+    # 先移除法規與附帶資格證書條文，避免「兼任代課及代理教師聘任辦法」或「本土語中高級認證」造成誤判
+    cleaned = _PDF_LAW_BOILERPLATE_RE.sub(" ", raw)
+
+    # 優先鎖定「甄選科別／名額／缺額性質」附近的語句視窗
+    windows: List[str] = []
+    for m in _PDF_VACANCY_ANCHOR_RE.finditer(cleaned):
+        s = max(0, m.start() - 40)
+        e = min(len(cleaned), m.end() + 420)
+        windows.append(cleaned[s:e])
+    focus = "\n".join(windows) if windows else cleaned[:1200]
+
+    # 1. 從去法規後的簡章前段與缺額視窗抽取真實教職類別
+    found_types: List[str] = []
+    type_scope = f"{cleaned[:500]}\n{focus}"
+    for t_name, pat in _PDF_TYPE_MAP:
+        if pat.search(type_scope):
+            found_types.append(t_name)
+
+    # 2. 從缺額視窗精準抽取具體科別（排除只出現在報名資格證件欄的本土語／雙語干擾）
+    found_subjs = _extract_concrete_subjects(focus)
+    if not found_subjs and windows:
+        # 備援：有些簡章的表格被 pypdf 排在第一頁最尾端（離開標題較遠），檢查前 1500 字去法規純文字
+        found_subjs = _extract_concrete_subjects(cleaned[:1500])
+    # 若單份簡章抽出過多科別（>10），僅保留前 8 科避免雜訊過長
+    found_subjs = found_subjs[:8]
+
+    if not found_types and not found_subjs:
+        return [], [], ""
+
+    parts: List[str] = []
+    if found_types:
+        lbl_map = {"代理": "代理教師", "代課": "代課教師", "兼課": "兼任教師", "獨招": "正式(獨招)"}
+        parts.append("／".join(lbl_map.get(t, t) for t in found_types))
+    if found_subjs:
+        parts.append("科別：" + "、".join(found_subjs))
+    summary_tag = "【簡章PDF核對】" + "｜".join(parts)
+    return found_types, found_subjs, summary_tag
+
+
+def needs_smart_pdf_enrichment(ann: Announcement) -> bool:
+    """
+    判斷單則公告是否符合「智慧條件式 PDF 自動補齊」條件（v5.26）：
+    1. 尚未解析 PDF、非放榜／考務公告、非純幼兒園公告
+    2. 屬於現行（active）有效簡章（不浪費時間下載歷史封存舊 PDF）
+    3. 標題與網頁內文完全未標註具體科別，或標題未明標代理／代課／兼課（僅歸為獨招或空類別）
+    """
+    if not ann or ann.pdf_fetched or ann.is_result_notice or ann.is_kindergarten:
+        return False
+    if "【簡章PDF核對】" in (ann.snippet or ""):
+        return False
+    # 僅對現行公告自動補齊（若尚未計算 freshness，則當場計算）
+    fresh = ann.freshness_status or compute_freshness_status(ann.published_date, ann.semesters, ann.title)
+    if fresh != "active":
+        return False
+    # 確認有簡章 PDF 可抓
+    has_pdf_att = any(
+        isinstance(x, dict) and (".pdf" in str(x.get("url") or "").lower() or ".pdf" in str(x.get("name") or "").lower() or "downloadfile" in str(x.get("url") or "").lower())
+        for x in (ann.attachment_urls or [])
+    )
+    is_direct_pdf = (ann.url or "").lower().split("?")[0].endswith(".pdf")
+    if not has_pdf_att and not is_direct_pdf:
+        return False
+
+    att_names = " ".join(str(x.get("name") or "") for x in (ann.attachment_urls or []) if isinstance(x, dict))
+    visible = f"{ann.title or ''} {ann.snippet or ''} {(ann.body_text or '')[:1200]} {att_names}"
+    has_subject = bool(_extract_concrete_subjects(visible))
+    if not has_subject:
+        return True
+    # 若類別空白，或標題沒寫「專任／正式」卻被預設歸成「獨招」（例如「第6次教師甄選簡章」實際是代理教師）
+    rtypes = list(ann.recruit_types or [])
+    if not rtypes:
+        return True
+    if rtypes == ["獨招"] and not re.search(r"(?:專任|正式)", ann.title or ""):
+        return True
+    return False
+
 
